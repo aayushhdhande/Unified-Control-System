@@ -1,0 +1,269 @@
+import { useState } from 'react';
+import { Check, Download, Moon, QrCode, Shield, Smartphone, Sun } from 'lucide-react';
+import { api, getLocalDeviceName, setLocalDeviceName } from '../api';
+import type { ThemeId, UnifiedState } from '../types';
+import { InstallSheet } from './HomeSheets';
+
+export type AppearanceMode = 'dark' | 'light';
+
+const THEMES: { id: ThemeId; label: string; bg: string }[] = [
+  { id: 'midnight', label: 'Titanium', bg: 'radial-gradient(circle at 30% 20%, #1c222e 0%, #09090c 72%)' },
+  { id: 'twilight', label: 'Slate', bg: 'radial-gradient(circle at 30% 20%, #1e2a3b 0%, #0a0e14 72%)' },
+  { id: 'aurora', label: 'Mineral', bg: 'radial-gradient(circle at 30% 20%, #142c30 0%, #080d0e 72%)' },
+  { id: 'dusk', label: 'Graphite', bg: 'radial-gradient(circle at 30% 20%, #2a202c 0%, #0b090c 72%)' },
+  { id: 'morning', label: 'Silver', bg: 'linear-gradient(135deg,#d8d8de,#e8e8ed,#f5f5f7)' },
+];
+
+export interface PwaSettingsState {
+  isStandalone: boolean;
+  isIos: boolean;
+  isSecure: boolean;
+  swSupported: boolean;
+  canPromptInstall: boolean;
+  triggerInstall: () => Promise<'accepted' | 'dismissed' | 'unavailable'>;
+}
+
+export function SettingsView({
+  state,
+  isHost,
+  appearance,
+  pwa,
+  onAppearanceChange,
+  onOpenPair,
+  onThemeChange,
+  onRenameThisDevice,
+  onRefresh,
+  showToast,
+}: {
+  state: UnifiedState;
+  isHost: boolean;
+  appearance: AppearanceMode;
+  pwa: PwaSettingsState;
+  onAppearanceChange: (mode: AppearanceMode) => void;
+  onOpenPair: () => void;
+  onThemeChange: (theme: ThemeId) => void;
+  onRenameThisDevice: (name: string) => void;
+  onRefresh: () => void;
+  showToast: (text: string, kind?: 'info' | 'success' | 'error') => void;
+}) {
+  const [homeName, setHomeName] = useState(state.config.homeName);
+  const [laptopName, setLaptopName] = useState(state.config.laptopDevice.name);
+  const [thisDeviceName, setThisDeviceName] = useState(getLocalDeviceName());
+  const [delaySec, setDelaySec] = useState(state.config.shutdownDelaySec);
+  const [instantLock, setInstantLock] = useState(state.config.instantLock);
+  const [installSheetOpen, setInstallSheetOpen] = useState(false);
+
+  const saveGeneral = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setLocalDeviceName(thisDeviceName);
+      onRenameThisDevice(thisDeviceName);
+      await api.updateSettings({
+        homeName,
+        laptopName,
+        shutdownDelaySec: delaySec,
+        instantLock,
+      });
+      onRefresh();
+      showToast('Settings saved', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to save', 'error');
+    }
+  };
+
+  return (
+    <div className="stack-md">
+      {/* Appearance Toggle (Dark / Light) */}
+      <div className="glass-panel stack-sm">
+        <div className="row-between">
+          <div>
+            <strong style={{ fontSize: 16 }}>Appearance</strong>
+            <div className="muted" style={{ marginTop: 2 }}>
+              Translucent materials — saved on this device
+            </div>
+          </div>
+          <span className="tile-badge-pill">
+            {appearance === 'dark' ? 'Dark' : 'Light'}
+          </span>
+        </div>
+        <div className="appearance-toggle" role="group" aria-label="Appearance Mode">
+          <button
+            type="button"
+            className={appearance === 'dark' ? 'active' : ''}
+            onClick={() => onAppearanceChange('dark')}
+            aria-pressed={appearance === 'dark'}
+          >
+            <Moon size={15} />
+            Dark
+          </button>
+          <button
+            type="button"
+            className={appearance === 'light' ? 'active' : ''}
+            onClick={() => onAppearanceChange('light')}
+            aria-pressed={appearance === 'light'}
+          >
+            <Sun size={15} />
+            Light
+          </button>
+        </div>
+      </div>
+
+      {/* Wallpaper Picker */}
+      <div className="glass-panel stack-sm">
+        <strong style={{ fontSize: 16 }}>Backdrop Tone</strong>
+        <div className="theme-grid">
+          {THEMES.map((t) => (
+            <button
+              key={t.id}
+              className={`theme-swatch ${state.config.theme === t.id ? 'active' : ''}`}
+              onClick={() => onThemeChange(t.id)}
+            >
+              <div className="theme-swatch-preview" style={{ background: t.bg }} />
+              <span className="theme-swatch-label">{t.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* General Settings */}
+      <form className="glass-panel stack-sm" onSubmit={saveGeneral}>
+        <strong style={{ fontSize: 16 }}>Workspace &amp; Safety</strong>
+
+        <label className="stack-sm" style={{ gap: 5 }}>
+          <span className="muted">Home Title</span>
+          <input className="input-field" value={homeName} onChange={(e) => setHomeName(e.target.value)} />
+        </label>
+
+        <label className="stack-sm" style={{ gap: 5 }}>
+          <span className="muted">Laptop Display Name</span>
+          <input className="input-field" value={laptopName} onChange={(e) => setLaptopName(e.target.value)} />
+        </label>
+
+        <label className="stack-sm" style={{ gap: 5 }}>
+          <span className="muted">This Browser&apos;s Device Name</span>
+          <input
+            className="input-field"
+            value={thisDeviceName}
+            onChange={(e) => setThisDeviceName(e.target.value)}
+          />
+        </label>
+
+        <label className="stack-sm" style={{ gap: 5 }}>
+          <span className="muted">Shutdown / Restart Grace Timer (seconds)</span>
+          <input
+            className="input-field"
+            type="number"
+            min={5}
+            max={120}
+            value={delaySec}
+            onChange={(e) => setDelaySec(Number(e.target.value))}
+          />
+        </label>
+
+        <label className="row" style={{ cursor: 'pointer', paddingTop: 4 }}>
+          <input
+            type="checkbox"
+            checked={instantLock}
+            onChange={(e) => setInstantLock(e.target.checked)}
+          />
+          <span style={{ fontSize: 14 }}>Lock laptop immediately without confirmation prompt</span>
+        </label>
+
+        <button className="pill-btn primary" type="submit" style={{ alignSelf: 'flex-start', marginTop: 6 }}>
+          Save Preferences
+        </button>
+      </form>
+
+      {/* App Installation (Home Screen / PWA) */}
+      <div className="glass-panel stack-sm">
+        <div className="row-between">
+          <div style={{ minWidth: 0 }}>
+            <strong style={{ fontSize: 16 }}>App Installation</strong>
+            <div className="muted" style={{ marginTop: 2 }}>
+              {pwa.isStandalone
+                ? 'Running as an installed Home Screen app'
+                : pwa.canPromptInstall
+                  ? 'Install for full-screen launch and fast app shell'
+                  : pwa.isIos
+                    ? 'Add to your iPhone Home Screen from Safari'
+                    : pwa.isSecure
+                      ? 'Use your browser menu to install if supported'
+                      : 'Standalone install works on iOS Safari; offline caching needs HTTPS'}
+            </div>
+          </div>
+          {pwa.isStandalone ? (
+            <span className="tile-badge-pill online" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <Check size={13} strokeWidth={2.2} />
+              Installed
+            </span>
+          ) : pwa.canPromptInstall ? (
+            <button
+              type="button"
+              className="pill-btn primary pill-sm"
+              onClick={async () => {
+                const outcome = await pwa.triggerInstall();
+                if (outcome === 'accepted') showToast('App installed', 'success');
+              }}
+            >
+              <Download size={14} strokeWidth={1.85} />
+              Install App
+            </button>
+          ) : pwa.isIos ? (
+            <button
+              type="button"
+              className="pill-btn primary pill-sm"
+              onClick={() => setInstallSheetOpen(true)}
+            >
+              Add to Home Screen
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="pill-btn pill-sm"
+              onClick={() => setInstallSheetOpen(true)}
+            >
+              How to Install
+            </button>
+          )}
+        </div>
+        {!pwa.swSupported && (
+          <div className="muted" style={{ fontSize: 12, lineHeight: 1.45 }}>
+            Connected over plain HTTP on local Wi-Fi. Service worker offline caching is disabled automatically until served over HTTPS or localhost.
+          </div>
+        )}
+      </div>
+
+      {/* Phone & PWA Setup */}
+      <div className="glass-panel stack-sm">
+        <div className="row-between">
+          <div className="row">
+            <Smartphone size={18} />
+            <strong style={{ fontSize: 16 }}>Use on iPhone, iPad &amp; Android</strong>
+          </div>
+          {isHost && (
+            <button className="pill-btn primary" onClick={onOpenPair}>
+              <QrCode size={15} />
+              Show QR
+            </button>
+          )}
+        </div>
+        <div className="muted" style={{ lineHeight: 1.55 }}>
+          1. Keep your phone and laptop on the same Wi-Fi network.<br />
+          2. Open <code>{state.config.lanUrl}</code> (or scan the pairing QR code from your laptop).<br />
+          3. On iPhone Safari tap <strong>Share → Add to Home Screen</strong>. On Android Chrome tap <strong>Menu → Install app</strong>.<br />
+          4. If your phone cannot reach the laptop, run <code>allow-firewall.ps1</code> as Administrator once to allow port {state.config.port} on Private Wi-Fi.
+        </div>
+        <div className="row" style={{ fontSize: 12.5, opacity: 0.78, marginTop: 4 }}>
+          <Shield size={14} />
+          <span>LAN access is protected by 6-digit pairing PINs and revocable device tokens.</span>
+        </div>
+      </div>
+
+      <InstallSheet
+        open={installSheetOpen}
+        isSecure={pwa.isSecure}
+        onClose={() => setInstallSheetOpen(false)}
+      />
+    </div>
+  );
+}

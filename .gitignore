@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Build & release outputs
+dist/
+release/
+*.zip
+UnifiedControlSystem.exe
+server/native/*.exe
+
+# Personal runtime state, paired phones, secrets, logs
+data/config.json
+data/*.tmp
+data/*.log
+*.log
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# OS / Editor clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

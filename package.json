@@ -1,0 +1,30 @@
+{
+  "name": "unified-control-system",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Apple Home-inspired unified web control center for Windows laptop, iPhone, iPad, and Android devices.",
+  "scripts": {
+    "dev:web": "vite",
+    "dev:server": "node --watch server/index.js",
+    "build:native": "powershell -NoProfile -ExecutionPolicy Bypass -File server/native/build-native.ps1",
+    "build:web": "vite build",
+    "build": "npm run build:native && npm run build:web",
+    "start": "node server/index.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "lucide-react": "^0.511.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "ws": "^8.18.2"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.5.0",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}

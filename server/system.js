@@ -1,0 +1,327 @@
+import os from 'node:os';
+import crypto from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { winControl } from './audio.js';
+import { mediaService } from './media.js';
+import { appsService } from './apps.js';
+import { configStore } from './configStore.js';
+
+const ALLOWED_SCENE_ICONS = new Set([
+  'sparkles', 'lock', 'moon', 'clock', 'gamepad', 'film', 'music', 'power', 'globe', 'monitor-off', 'volume-x',
+]);
+const ALLOWED_MEDIA_COMMANDS = new Set(['play', 'pause', 'toggle', 'next', 'previous', 'stop']);
+const ALLOWED_POWER_COMMANDS = new Set(['lock', 'displayoff', 'sleep', 'hibernate', 'restart', 'shutdown']);
+
+function sleepMs(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+class SystemService {
+  constructor() {
+    this.pendingPower = null;
+  }
+
+  getLanAddresses() {
+    const nets = os.networkInterfaces();
+    const list = [];
+    for (const [name, entries] of Object.entries(nets)) {
+      for (const entry of entries || []) {
+        if (entry.family === 'IPv4' && !entry.internal) {
+          list.push({ interface: name, address: entry.address });
+        }
+      }
+    }
+    list.sort((a, b) => {
+      const aWifi = /wi-fi|wireless|wlan/i.test(a.interface) ? 0 : 1;
+      const bWifi = /wi-fi|wireless|wlan/i.test(b.interface) ? 0 : 1;
+      return aWifi - bWifi;
+    });
+    return list;
+  }
+
+  getPrimaryLanUrl(port) {
+    const list = this.getLanAddresses();
+    const ip = list[0]?.address || '127.0.0.1';
+    return `http://${ip}:${port}`;
+  }
+
+  async getTelemetry() {
+    const [audio, brightness, desktops] = await Promise.all([
+      winControl.getStatus(),
+      winControl.getBrightness(false),
+      winControl.getDesktops(),
+    ]);
+
+    return {
+      hostname: os.hostname(),
+      platform: os.platform(),
+      release: os.release(),
+      audio: {
+        volume: audio?.ok && audio.volume >= 0 ? audio.volume : 50,
+        muted: Boolean(audio?.muted),
+        available: Boolean(audio?.ok && audio.volume >= 0),
+      },
+      battery: {
+        hasBattery: Boolean(audio?.hasBattery),
+        percent: audio?.hasBattery ? audio.batteryPercent : null,
+        charging: Boolean(audio?.charging),
+      },
+      brightness: {
+        supported: Boolean(brightness?.supported),
+        level: brightness?.level ?? 0,
+      },
+      desktops: {
+        count: desktops?.ok && desktops.count >= 1 ? desktops.count : 1,
+        current: desktops?.ok && desktops.current >= 1 ? desktops.current : 1,
+      },
+      pendingPower: this.getActivePendingPower(),
+      lanAddresses: this.getLanAddresses(),
+    };
+  }
+
+  getActivePendingPower() {
+    if (!this.pendingPower) return null;
+    if (Date.now() >= this.pendingPower.executesAt) {
+      this.pendingPower = null;
+      return null;
+    }
+    return {
+      ...this.pendingPower,
+      remainingSec: Math.max(0, Math.ceil((this.pendingPower.executesAt - Date.now()) / 1000)),
+    };
+  }
+
+  runShutdownExe(args) {
+    return new Promise((resolve) => {
+      execFile('shutdown.exe', args, { windowsHide: true, timeout: 5000 }, (err, _stdout, stderr) => {
+        if (err) return resolve({ ok: false, error: (stderr || err.message || 'Command failed').trim() });
+        resolve({ ok: true });
+      });
+    });
+  }
+
+  async executePower(action, options = {}) {
+    const verb = String(action || '').toLowerCase();
+    const cfg = configStore.get();
+    const delaySec = Math.max(5, Math.min(120, Math.round(Number(options.delaySec ?? cfg.shutdownDelaySec) || 15)));
+
+    if (verb === 'abort' || verb === 'cancel') {
+      const res = await this.runShutdownExe(['/a']);
+      this.pendingPower = null;
+      return { ok: true, action: 'abort', message: 'Scheduled power action canceled.', nativeOk: res.ok };
+    }
+
+    if (verb === 'displayoff' || verb === 'screenoff') {
+      const res = await winControl.displayOff();
+      return { ...res, action: 'displayoff', message: 'Laptop display turned off (PC stays awake).' };
+    }
+
+    if (verb === 'lock') {
+      const res = await winControl.lockWorkstation();
+      return { ...res, action: 'lock', message: res.ok ? 'Laptop locked.' : 'Unable to lock laptop.' };
+    }
+
+    if (verb === 'sleep') {
+      setTimeout(() => winControl.sleep(), 450);
+      return { ok: true, action: 'sleep', message: 'Putting laptop to sleep...' };
+    }
+
+    if (verb === 'hibernate') {
+      setTimeout(() => winControl.hibernate(), 450);
+      return { ok: true, action: 'hibernate', message: 'Hibernating laptop...' };
+    }
+
+    if (verb === 'shutdown') {
+      const res = await this.runShutdownExe([
+        '/s',
+        '/t',
+        String(delaySec),
+        '/c',
+        'Shutdown requested from Unified Control System.',
+      ]);
+      if (res.ok) {
+        this.pendingPower = {
+          action: 'shutdown',
+          delaySec,
+          executesAt: Date.now() + delaySec * 1000,
+        };
+      }
+      return {
+        ...res,
+        action: 'shutdown',
+        pendingPower: this.getActivePendingPower(),
+        message: res.ok ? `Shutting down in ${delaySec}s. Tap Cancel to abort.` : res.error,
+      };
+    }
+
+    if (verb === 'restart') {
+      const res = await this.runShutdownExe([
+        '/r',
+        '/t',
+        String(delaySec),
+        '/c',
+        'Restart requested from Unified Control System.',
+      ]);
+      if (res.ok) {
+        this.pendingPower = {
+          action: 'restart',
+          delaySec,
+          executesAt: Date.now() + delaySec * 1000,
+        };
+      }
+      return {
+        ...res,
+        action: 'restart',
+        pendingPower: this.getActivePendingPower(),
+        message: res.ok ? `Restarting in ${delaySec}s. Tap Cancel to abort.` : res.error,
+      };
+    }
+
+    return { ok: false, error: `Unknown power action "${verb}".` };
+  }
+
+  validateSceneActions(rawActions) {
+    if (!Array.isArray(rawActions) || rawActions.length === 0) {
+      return { ok: false, error: 'Add at least one action step to the scene.' };
+    }
+    if (rawActions.length > 20) {
+      return { ok: false, error: 'Scenes support up to 20 sequential steps.' };
+    }
+
+    const actions = [];
+    for (const step of rawActions) {
+      const type = String(step?.type || '');
+      if (type === 'launchApp') {
+        const target = String(step.target || '').trim();
+        if (!target) return { ok: false, error: 'Select an app for the Launch App step.' };
+        actions.push({ type: 'launchApp', target });
+      } else if (type === 'openBrave') {
+        const check = appsService.validateCustomTarget(step.url, 'url');
+        if (!check.ok) return check;
+        const parsed = new URL(check.target);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return { ok: false, error: 'Open in Brave only supports http:// or https:// websites.' };
+        }
+        actions.push({
+          type: 'openBrave',
+          url: check.target,
+          newWindow: Boolean(step.newWindow),
+          fullscreen: Boolean(step.fullscreen),
+        });
+      } else if (type === 'wait') {
+        const sec = Math.max(0.5, Math.min(30, Number(step.seconds) || 1));
+        actions.push({ type: 'wait', seconds: sec });
+      } else if (type === 'volume') {
+        const val = Math.max(0, Math.min(100, Math.round(Number(step.value) || 0)));
+        actions.push({ type: 'volume', value: val });
+      } else if (type === 'mute') {
+        actions.push({ type: 'mute', value: Boolean(step.value) });
+      } else if (type === 'brightness') {
+        const val = Math.max(0, Math.min(100, Math.round(Number(step.value) || 0)));
+        actions.push({ type: 'brightness', value: val });
+      } else if (type === 'media') {
+        const cmd = String(step.command || '').toLowerCase();
+        if (!ALLOWED_MEDIA_COMMANDS.has(cmd)) return { ok: false, error: 'Invalid media command step.' };
+        actions.push({ type: 'media', command: cmd });
+      } else if (type === 'power') {
+        const cmd = String(step.command || '').toLowerCase();
+        if (!ALLOWED_POWER_COMMANDS.has(cmd)) return { ok: false, error: 'Invalid power action step.' };
+        actions.push({ type: 'power', command: cmd });
+      } else {
+        return { ok: false, error: `Unsupported action step type "${type}".` };
+      }
+    }
+
+    return { ok: true, actions };
+  }
+
+  createScene(payload) {
+    const name = String(payload?.name || '').trim().slice(0, 40);
+    if (!name) return { ok: false, error: 'Scene name is required.' };
+    const validated = this.validateSceneActions(payload?.actions);
+    if (!validated.ok) return validated;
+
+    const icon = ALLOWED_SCENE_ICONS.has(payload?.icon) ? payload.icon : 'sparkles';
+    const color = /^#[0-9a-fA-F]{6}$/.test(payload?.color) ? payload.color : '#6366f1';
+    const description = String(payload?.description || '').trim().slice(0, 120);
+
+    const scene = {
+      id: `scene-${crypto.randomBytes(5).toString('hex')}`,
+      name,
+      icon,
+      color,
+      description,
+      actions: validated.actions,
+    };
+
+    const cfg = configStore.get();
+    cfg.scenes.push(scene);
+    configStore.save();
+    return { ok: true, scene };
+  }
+
+  updateScene(sceneId, payload) {
+    const cfg = configStore.get();
+    const scene = (cfg.scenes || []).find((s) => s.id === sceneId);
+    if (!scene) return { ok: false, error: 'Scene not found.' };
+
+    const name = String(payload?.name ?? scene.name).trim().slice(0, 40);
+    if (!name) return { ok: false, error: 'Scene name is required.' };
+    const validated = this.validateSceneActions(payload?.actions ?? scene.actions);
+    if (!validated.ok) return validated;
+
+    scene.name = name;
+    scene.icon = ALLOWED_SCENE_ICONS.has(payload?.icon) ? payload.icon : scene.icon;
+    scene.color = /^#[0-9a-fA-F]{6}$/.test(payload?.color) ? payload.color : scene.color;
+    scene.description = String(payload?.description ?? scene.description ?? '').trim().slice(0, 120);
+    scene.actions = validated.actions;
+    configStore.save();
+    return { ok: true, scene };
+  }
+
+  deleteScene(sceneId) {
+    const cfg = configStore.get();
+    const before = cfg.scenes.length;
+    cfg.scenes = cfg.scenes.filter((s) => s.id !== sceneId);
+    configStore.save();
+    return cfg.scenes.length < before;
+  }
+
+  async runScene(sceneId) {
+    const cfg = configStore.get();
+    const scene = (cfg.scenes || []).find((s) => s.id === sceneId);
+    if (!scene) return { ok: false, error: 'Scene not found.' };
+
+    const results = [];
+    for (const step of scene.actions || []) {
+      if (step.type === 'wait') {
+        await sleepMs(Math.max(500, Math.min(30000, Number(step.seconds || 1) * 1000)));
+        results.push({ step: 'wait', ok: true });
+      } else if (step.type === 'volume') {
+        results.push({ step: 'volume', ...(await winControl.setVolume(step.value)) });
+      } else if (step.type === 'mute') {
+        results.push({ step: 'mute', ...(await winControl.setMute(Boolean(step.value))) });
+      } else if (step.type === 'brightness') {
+        results.push({ step: 'brightness', ...(await winControl.setBrightness(step.value)) });
+      } else if (step.type === 'media') {
+        results.push({ step: 'media', ...(await mediaService.control(step.command)) });
+      } else if (step.type === 'launchApp') {
+        results.push({ step: 'launchApp', ...(await appsService.launchById(step.target)) });
+      } else if (step.type === 'openBrave') {
+        results.push({
+          step: 'openBrave',
+          ...appsService.openInBrave(step.url, {
+            newWindow: Boolean(step.newWindow),
+            fullscreen: Boolean(step.fullscreen),
+          }),
+        });
+      } else if (step.type === 'power') {
+        results.push({ step: 'power', ...(await this.executePower(step.command)) });
+      }
+    }
+
+    return { ok: true, scene, results };
+  }
+}
+
+export const systemService = new SystemService();

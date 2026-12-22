@@ -1,0 +1,89 @@
+{
+  "setupComplete": false,
+  "homeName": "My Room",
+  "theme": "midnight",
+  "port": 3847,
+  "shutdownDelaySec": 15,
+  "instantLock": false,
+  "laptopDevice": {
+    "id": "laptop-primary",
+    "name": "YOUR-LAPTOP-NAME",
+    "type": "laptop",
+    "room": "Desk & Workspace",
+    "platform": "Windows 11"
+  },
+  "pairedClients": [],
+  "companionDevices": [
+    {
+      "id": "companion-primary",
+      "name": "iPhone",
+      "type": "iphone",
+      "room": "Mobile Devices",
+      "platform": "iOS",
+      "optional": false,
+      "statusLabel": "Web Companion",
+      "webhookUrl": "",
+      "webhookLabel": "iOS Shortcut Webhook",
+      "notes": "Open the web app in Safari and tap Share -> Add to Home Screen for instant control and live presence."
+    }
+  ],
+  "favoriteAppIds": [],
+  "customApps": [
+    {
+      "id": "app-brave",
+      "name": "Brave",
+      "appId": "Brave",
+      "kind": "startapp",
+      "category": "Browser",
+      "color": "#fb542b"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "scene-lock-desk",
+      "name": "Lock Desk",
+      "icon": "lock",
+      "color": "#c97834",
+      "description": "Lock your Windows laptop",
+      "actions": [{ "type": "power", "command": "lock" }]
+    },
+    {
+      "id": "scene-good-night",
+      "name": "Good Night",
+      "icon": "moon",
+      "color": "#5e64b8",
+      "description": "Shut down your Windows laptop",
+      "actions": [{ "type": "power", "command": "shutdown" }]
+    },
+    {
+      "id": "scene-standby-mode",
+      "name": "Standby Mode",
+      "icon": "clock",
+      "color": "#3a88a8",
+      "description": "Open a fullscreen clock in Brave Browser",
+      "actions": [
+        {
+          "type": "openBrave",
+          "url": "https://time.is/",
+          "newWindow": true,
+          "fullscreen": true
+        }
+      ]
+    },
+    {
+      "id": "scene-music",
+      "name": "Music",
+      "icon": "music",
+      "color": "#b85a64",
+      "description": "Open YouTube Music in Brave Browser",
+      "actions": [
+        {
+          "type": "openBrave",
+          "url": "https://music.youtube.com",
+          "newWindow": false,
+          "fullscreen": false
+        }
+      ]
+    }
+  ]
+}
