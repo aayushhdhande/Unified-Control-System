@@ -5,7 +5,6 @@ node_modules/
 dist/
 release/
 *.zip
-UnifiedControlSystem.exe
 desktop-launcher/target/
 server/native/*.exe
 
