@@ -66,69 +66,6 @@ Phone / Tablet / Browser (React 19 PWA)
 
 ---
 
-## Project Structure
-
-```text
-Unified Control System/
-├── desktop-launcher/             # Native Rust desktop Control Center & tray app
-│   ├── .cargo/config.toml        # Static CRT (+crt-static) config for Windows MSVC
-│   ├── build.rs                  # Embeds icon & Windows version metadata (winres)
-│   ├── Cargo.toml / Cargo.lock   # Rust dependencies & size-optimized release profile
-│   └── src/
-│       ├── main.rs               # Event loop, tray menu, WebView2 lifecycle, IPC
-│       ├── server.rs             # Node.js detection, bootstrap, spawn/stop, log tail
-│       ├── ui.rs                 # Built-in status/setup HTML & desktop-only top bar
-│       └── win_util.rs           # Single-instance mutex, Run key auto-start, WebView2 check
-├── launcher/
-│   └── UnifiedControlSystem.cs   # Legacy C# launcher source (superseded by Rust app)
-├── public/                       # Static PWA assets copied into dist/
-│   ├── icons/                    # Favicon, apple-touch-icon, 192/512 & maskable PNGs
-│   ├── splash/                   # 8 iPhone portrait launch screen PNGs
-│   ├── icon.svg / favicon.ico    # Vector source & Windows app/tray icon
-│   ├── manifest.webmanifest      # Standalone PWA manifest & Trackpad/Apps shortcuts
-│   └── sw.js                     # Network-only API/WS + app-shell caching (SW_VERSION 2.3.5)
-├── scripts/
-│   ├── build-launcher-exe.ps1    # Builds Rust desktop-launcher -> UnifiedControlSystem.exe
-│   ├── generate-pwa-assets.py    # Regenerates icons, favicon.ico, and splash PNGs (Pillow)
-│   ├── install-startup.ps1       # Registers HKCU Run key for UnifiedControlSystem.exe --tray
-│   ├── uninstall-startup.ps1     # Removes Run key & legacy Startup folder shortcut
-│   └── package-release.ps1       # Builds clean GitHub release zip (excludes secrets/target)
-├── server/
-│   ├── index.js                  # Express 5 API, static PWA serving, CORS, WebSocket server
-│   ├── auth.js                   # Loopback host trust, PIN/QR pairing, token hashing, rate limit
-│   ├── configStore.js            # Loads/saves data/config.json atomically with defaults
-│   ├── system.js                 # Interface classification, telemetry, power & scene runner
-│   ├── apps.js                   # Start Menu app discovery, favorites, running windows, Brave URLs
-│   ├── audio.js                  # Daemon IPC bridge to WinControl.exe
-│   ├── media.js                  # Daemon IPC bridge to MediaBridge.exe / media-bridge.ps1
-│   └── native/                   # WinControl.cs, MediaBridge.cs, media-bridge.ps1, build-native.ps1
-├── src/
-│   ├── main.tsx / App.tsx        # App entry, Home layout, scene feedback, modals, offline gate
-│   ├── api.ts                    # Typed fetch client, dynamic failover base URL, /api/ping probe
-│   ├── types.ts                  # Shared TypeScript interfaces
-│   ├── index.css                 # Theme tokens, OLED remote styles, Music tab, responsive rules
-│   ├── hooks/
-│   │   ├── useUnifiedStore.ts    # Live WS sync, endpoint failover, backoff reconnect, input senders
-│   │   └── usePwa.ts             # Standalone detection, install prompt, SW update flow
-│   ├── services/
-│   │   └── connectionManager.ts  # Local-first endpoint merging, mixed-content checks, probing
-│   ├── utils/color.ts            # Muted scene palette, battery check, time formatting, haptics
-│   └── components/               # DeviceModal (Controls/Music/Apps/System), InlineTrackpad,
-│                                 # NowPlayingCard, HomeSheets, DevicesView, SettingsView,
-│                                 # SceneBuilderModal, PairModal, PowerConfirm, SetupScreen, etc.
-├── data/
-│   └── config.example.json       # Sanitized example schema (runtime config.json is gitignored)
-├── allow-firewall.ps1            # Creates inbound TCP 3847 firewall rule (Private profile)
-├── start.bat                     # Console launcher with winget Node.js check & auto-build
-├── start-silent.vbs              # Hidden VBScript launcher for server/index.js
-├── stop.bat                      # Stops running node.exe server/index.js processes
-├── vite.config.ts                # React plugin, /api & /ws dev proxy, precache-manifest emitter
-├── tsconfig.json                 # TypeScript configuration
-└── package.json                  # npm scripts and JS dependencies
-```
-
----
-
 ## Prerequisites
 
 - **Windows 10 or Windows 11** (64-bit)
@@ -146,6 +83,14 @@ Unified Control System/
 3. Keep `UnifiedControlSystem.exe` inside that extracted folder (next to `server/` and `dist/`) and double-click it:
    - If Node.js is missing, it prompts to install **Node.js LTS** automatically via `winget`.
    - On first run, it runs `npm install` (and builds any missing web/native artifacts), registers itself to start silently in the system tray on Windows login, starts the backend on port `3847`, and opens the Control Center window straight to `http://127.0.0.1:3847`.
+
+### Updating an Existing Installation
+
+1. Stop the running server first (**Stop Server** in the desktop app / tray menu, or run **`stop.bat`**), then close the tray app via **`Quit App (Keep Server On)`** so `UnifiedControlSystem.exe` is unlocked.
+2. Download the latest **`Unified-Control-System-win64.zip`** from the **Releases** page.
+3. Extract and replace the files in your existing install folder. Your personal **`data/config.json`** (room name, scenes, favorites, and paired phones) is not included in the release zip, so your settings stay intact.
+4. *(Only if the release notes mention new npm packages)* Run `npm install` in the install folder — or delete `node_modules/` before launching so the launcher reinstalls them automatically.
+5. Launch **`UnifiedControlSystem.exe`**. On your phone/iPad, reopen the app and tap **Reload** when the **`Update available`** banner appears (or refresh your browser).
 
 ---
 
