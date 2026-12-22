@@ -6,6 +6,7 @@ dist/
 release/
 *.zip
 UnifiedControlSystem.exe
+desktop-launcher/target/
 server/native/*.exe
 
 # Personal runtime state, paired phones, secrets, logs

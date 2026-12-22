@@ -21,28 +21,111 @@ class SystemService {
     this.pendingPower = null;
   }
 
+  classifyInterface(name, address) {
+    const low = String(name || '').toLowerCase();
+    if (/vethernet|hyper-v|wsl|docker|virtualbox|vmware|loopback|tailscale|zerotier|hamachi|nordlynx|wireguard|tun|tap/i.test(low)) {
+      return { transport: 'virtual', label: 'Virtual Network', priority: 6 };
+    }
+    if (/bluetooth|bnep|pan\b/i.test(low)) {
+      return { transport: 'bluetooth', label: 'Bluetooth Tether', priority: 1 };
+    }
+    if (/hotspot|local area connection\*|tether|rndis|apple mobile|iphone/i.test(low) || /^172\.20\.10\./.test(address)) {
+      return { transport: 'hotspot', label: 'Hotspot / Tether', priority: 2 };
+    }
+    if (/wi-?fi|wireless|wlan/i.test(low)) {
+      return { transport: 'wifi', label: 'Direct Wi-Fi', priority: 0 };
+    }
+    if (/usb/i.test(low)) {
+      return { transport: 'usb', label: 'USB Tether', priority: 3 };
+    }
+    if (/ethernet|eth\d|lan/i.test(low)) {
+      return { transport: 'ethernet', label: 'Ethernet', priority: 4 };
+    }
+    return { transport: 'other', label: 'Local Network', priority: 5 };
+  }
+
   getLanAddresses() {
     const nets = os.networkInterfaces();
     const list = [];
     for (const [name, entries] of Object.entries(nets)) {
       for (const entry of entries || []) {
         if (entry.family === 'IPv4' && !entry.internal) {
-          list.push({ interface: name, address: entry.address });
+          const meta = this.classifyInterface(name, entry.address);
+          list.push({
+            interface: name,
+            address: entry.address,
+            transport: meta.transport,
+            label: meta.label,
+            priority: meta.priority,
+          });
         }
       }
     }
-    list.sort((a, b) => {
-      const aWifi = /wi-fi|wireless|wlan/i.test(a.interface) ? 0 : 1;
-      const bWifi = /wi-fi|wireless|wlan/i.test(b.interface) ? 0 : 1;
-      return aWifi - bWifi;
-    });
+    list.sort((a, b) => a.priority - b.priority || a.address.localeCompare(b.address));
     return list;
   }
 
   getPrimaryLanUrl(port) {
-    const list = this.getLanAddresses();
-    const ip = list[0]?.address || '127.0.0.1';
+    const list = this.getLanAddresses().filter((a) => a.transport !== 'virtual');
+    const ip = list[0]?.address || this.getLanAddresses()[0]?.address || '127.0.0.1';
     return `http://${ip}:${port}`;
+  }
+
+  getConnectionEndpoints(port, relayUrl = '') {
+    const seen = new Set();
+    const endpoints = [];
+    const push = (ep) => {
+      const normalized = String(ep.url || '').replace(/\/+$/, '');
+      if (!normalized || seen.has(normalized)) return;
+      seen.add(normalized);
+      endpoints.push({ ...ep, url: normalized });
+    };
+
+    for (const net of this.getLanAddresses()) {
+      if (net.transport === 'virtual') continue;
+      push({
+        url: `http://${net.address}:${port}`,
+        host: net.address,
+        interface: net.interface,
+        transport: net.transport,
+        label: net.label,
+        priority: net.priority,
+      });
+    }
+
+    const host = (os.hostname() || '').trim();
+    if (host && /^[a-zA-Z0-9-]+$/.test(host)) {
+      push({
+        url: `http://${host}.local:${port}`,
+        host: `${host}.local`,
+        interface: 'mDNS',
+        transport: 'mdns',
+        label: 'Local Hostname',
+        priority: 5,
+      });
+    }
+
+    const cleanRelay = String(relayUrl || '').trim().replace(/\/+$/, '');
+    if (cleanRelay) {
+      try {
+        const parsed = new URL(cleanRelay);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          push({
+            url: parsed.origin,
+            host: parsed.host,
+            interface: 'Relay',
+            transport: 'relay',
+            label: 'Cloud Relay',
+            priority: 10,
+          });
+        }
+      } catch {
+        // Ignore invalid saved relay URL
+      }
+    }
+
+    endpoints.sort((a, b) => a.priority - b.priority);
+    return endpoints;
   }
 
   async getTelemetry() {

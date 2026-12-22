@@ -13,6 +13,56 @@ const TOKEN_KEY = 'ucs_auth_token';
 const DEVICE_ID_KEY = 'ucs_device_id';
 const DEVICE_NAME_KEY = 'ucs_device_name';
 
+let activeApiBase = '';
+
+export function getApiBase(): string {
+  return activeApiBase;
+}
+
+export function setApiBase(origin: string) {
+  const clean = String(origin || '').trim().replace(/\/+$/, '');
+  if (!clean || clean === window.location.origin) {
+    activeApiBase = '';
+    return;
+  }
+  activeApiBase = clean;
+}
+
+export function getWsBase(): string {
+  const base = activeApiBase || window.location.origin;
+  const parsed = new URL(base);
+  const proto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${parsed.host}`;
+}
+
+export async function probeEndpoint(
+  origin: string,
+  timeoutMs = 1400
+): Promise<{ ok: boolean; latencyMs: number; hostname?: string }> {
+  const start = performance.now();
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const clean = origin.replace(/\/+$/, '');
+    const res = await fetch(`${clean}/api/ping`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!res.ok) return { ok: false, latencyMs: Math.round(performance.now() - start) };
+    const data = await res.json().catch(() => null);
+    return {
+      ok: Boolean(data?.ok),
+      latencyMs: Math.round(performance.now() - start),
+      hostname: typeof data?.hostname === 'string' ? data.hostname : undefined,
+    };
+  } catch {
+    return { ok: false, latencyMs: Math.round(performance.now() - start) };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export function getStoredToken(): string {
   try {
     return localStorage.getItem(TOKEN_KEY) || '';
@@ -79,7 +129,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
   }
-  const res = await fetch(path, { ...options, headers });
+  const targetUrl = activeApiBase ? `${activeApiBase}${path}` : path;
+  const res = await fetch(targetUrl, { ...options, headers });
   const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
   if (!res.ok) {
     const err = new Error(data?.error || `Request failed (${res.status})`) as Error & { status?: number };
@@ -106,6 +157,7 @@ export const api = {
     shutdownDelaySec?: number;
     instantLock?: boolean;
     laptopName?: string;
+    relayUrl?: string;
   }) => request<{ ok: boolean; config: PublicConfig }>('/api/settings', { method: 'PATCH', body: JSON.stringify(patch) }),
   completeSetup: (payload: {
     ownerName: string;

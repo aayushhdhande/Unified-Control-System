@@ -72,6 +72,7 @@ export function App() {
     toasts,
     handoff,
     pingFlash,
+    connection,
     showToast,
     checkSession,
     refreshState,
@@ -84,7 +85,7 @@ export function App() {
   const pwa = usePwa();
 
   const [tab, setTab] = useState<NavTab>('home');
-  const [laptopModalTab, setLaptopModalTab] = useState<'controls' | 'apps' | 'system' | null>(null);
+  const [laptopModalTab, setLaptopModalTab] = useState<'controls' | 'music' | 'apps' | 'system' | null>(null);
   const [openTrackpadOnMount, setOpenTrackpadOnMount] = useState(false);
   const [selectedCompanion, setSelectedCompanion] = useState<CompanionDevice | null>(null);
   const [pendingConfirmPower, setPendingConfirmPower] = useState<Exclude<PowerAction, 'abort'> | null>(null);
@@ -157,7 +158,7 @@ export function App() {
     }
   }, [session?.authenticated, state, shortcutHandledRef]);
 
-  const openLaptopView = (targetTab: 'controls' | 'apps' | 'system', openTrackpad = false) => {
+  const openLaptopView = (targetTab: 'controls' | 'music' | 'apps' | 'system', openTrackpad = false) => {
     setOpenTrackpadOnMount(openTrackpad);
     setLaptopModalTab(targetTab);
   };
@@ -282,7 +283,7 @@ export function App() {
     );
   }
 
-  if (!session?.authenticated) {
+  if (!session) {
     if (isOffline) {
       return (
         <>
@@ -294,10 +295,44 @@ export function App() {
               </div>
               <div className="stack-sm" style={{ gap: 6 }}>
                 <h1 className="modal-title" style={{ fontSize: 22 }}>
-                  Can&apos;t reach {session?.homeName || 'your room'}
+                  Can&apos;t reach your room
                 </h1>
                 <p className="muted" style={{ margin: 0, lineHeight: 1.5 }}>
-                  Your laptop appears offline or the control server isn&apos;t running. Retrying automatically when the connection returns.
+                  Checking direct Wi-Fi, Bluetooth/Hotspot tether, and saved addresses automatically.
+                </p>
+              </div>
+              <button type="button" className="pill-btn primary" onClick={checkSession}>
+                Retry
+              </button>
+            </div>
+          </div>
+        </>
+      );
+    }
+    return (
+      <>
+        <Wallpaper theme={theme} />
+        <div className="app-shell loading-shell" aria-busy="true" aria-label="Connecting to room controller" />
+      </>
+    );
+  }
+
+  if (!session.authenticated) {
+    if (isOffline) {
+      return (
+        <>
+          <Wallpaper theme={theme} />
+          <div className="pair-gate">
+            <div className="pair-card stack-md offline-card">
+              <div className="offline-icon-disc" aria-hidden="true">
+                <WifiOff size={26} strokeWidth={1.75} />
+              </div>
+              <div className="stack-sm" style={{ gap: 6 }}>
+                <h1 className="modal-title" style={{ fontSize: 22 }}>
+                  Can&apos;t reach {session.homeName || 'your room'}
+                </h1>
+                <p className="muted" style={{ margin: 0, lineHeight: 1.5 }}>
+                  Checking direct Wi-Fi, Bluetooth/Hotspot tether, and saved addresses automatically.
                 </p>
               </div>
               <button type="button" className="pill-btn primary" onClick={checkSession}>
@@ -312,8 +347,8 @@ export function App() {
       <>
         <Wallpaper theme={theme} />
         <HostPairModal.Gate
-          homeName={session?.homeName || 'Unified Control System'}
-          laptopName={session?.laptopName || 'Windows Laptop'}
+          homeName={session.homeName || 'Unified Control System'}
+          laptopName={session.laptopName || 'Windows Laptop'}
           onPaired={() => {
             showToast('Connected to laptop!', 'success');
             checkSession();
@@ -392,6 +427,8 @@ export function App() {
     summaryParts.push('Offline · Laptop unreachable');
   } else if (!wsConnected) {
     summaryParts.push('Reconnecting to laptop');
+  } else if (connection.activeEndpoint.transport === 'bluetooth' || connection.activeEndpoint.transport === 'hotspot' || connection.activeEndpoint.transport === 'usb' || connection.activeEndpoint.transport === 'relay' || connection.mode === 'fallback') {
+    summaryParts.push(`${connection.activeEndpoint.label} · Laptop online`);
   } else {
     summaryParts.push('Laptop online');
   }
@@ -851,6 +888,7 @@ export function App() {
                   isHost={session.isHost}
                   appearance={appearance}
                   pwa={pwa}
+                  connection={connection}
                   onAppearanceChange={setAppearance}
                   onOpenPair={() => setPairOpen(true)}
                   onThemeChange={handleThemeChange}

@@ -31,6 +31,7 @@ import {
   Sun,
   Tablet,
   Trash2,
+  Volume1,
   Volume2,
   VolumeX,
   Webhook,
@@ -64,7 +65,7 @@ export function LaptopModal({
   onRefresh,
 }: {
   state: UnifiedState;
-  initialTab?: 'controls' | 'apps' | 'system';
+  initialTab?: 'controls' | 'music' | 'apps' | 'system';
   initialTrackpad?: boolean;
   onClose: () => void;
   onRequestPower: (action: Exclude<PowerAction, 'abort'>) => void;
@@ -74,7 +75,7 @@ export function LaptopModal({
   showToast: (text: string, kind?: 'info' | 'success' | 'error') => void;
   onRefresh: () => void;
 }) {
-  const [tab, setTab] = useState<'controls' | 'apps' | 'system'>(initialTab);
+  const [tab, setTab] = useState<'controls' | 'music' | 'apps' | 'system'>(initialTab);
   const [volDraft, setVolDraft] = useState(state.telemetry.audio.volume);
   const [brightDraft, setBrightDraft] = useState(state.telemetry.brightness.level);
   const [seekDraft, setSeekDraft] = useState<number | null>(null);
@@ -321,7 +322,7 @@ export function LaptopModal({
         </button>
       </header>
 
-      <div className={`device-page-content ${tab === 'controls' ? 'is-controls' : ''}`}>
+      <div className={`device-page-content ${tab === 'controls' ? 'is-controls' : tab === 'music' ? 'is-music' : ''}`}>
         {tab === 'controls' && (
           <div className="remote-body" role="group" aria-label="Laptop Remote Control">
             {/* Primary Column: Default-Open High-Sensitivity Trackpad */}
@@ -518,6 +519,207 @@ export function LaptopModal({
           </div>
         )}
 
+        {tab === 'music' && (() => {
+          const hasDuration = media.durationSec > 0;
+          const activePos = Math.min(seekDraft !== null ? seekDraft : media.positionSec || 0, hasDuration ? media.durationSec : 0);
+          const pct = hasDuration ? Math.max(0, Math.min(100, (activePos / media.durationSec) * 100)) : 0;
+          const volPct = telemetry.audio.muted ? 0 : Math.max(0, Math.min(100, volDraft));
+          const isPlaying = media.status === 'playing';
+          const sourceLabel = media.hasSession && media.appLabel
+            ? `${config.laptopDevice.name} · ${media.appLabel}`
+            : telemetry.audio.muted
+              ? `${config.laptopDevice.name} · Muted`
+              : config.laptopDevice.name;
+
+          return (
+            <div className="music-tab-wrap" role="group" aria-label="Music Player">
+              <div className="music-player-card">
+                <div className="music-player-art-col">
+                  <div className={`music-player-art ${isPlaying ? 'playing' : ''}`}>
+                    {media.artwork ? (
+                      <img src={media.artwork} alt={media.title || 'Album artwork'} />
+                    ) : (
+                      <Music size={56} strokeWidth={1.35} className="music-player-art-placeholder" />
+                    )}
+                  </div>
+                </div>
+
+                <div className="music-player-body">
+                  <div className="music-player-meta-row">
+                    <div className="music-player-meta">
+                      <p className="music-player-title">
+                        {media.hasSession && media.title ? media.title : 'Not Playing'}
+                      </p>
+                      {(media.hasSession && (media.artist || media.appLabel)) && (
+                        <p className="music-player-sub">
+                          {media.artist || media.appLabel}
+                          {media.artist && media.appLabel ? ` · ${media.appLabel}` : ''}
+                        </p>
+                      )}
+                    </div>
+                    <span
+                      className={`music-player-status-dots ${isPlaying ? 'playing' : ''}`}
+                      aria-label={isPlaying ? 'Playing' : media.status === 'paused' ? 'Paused' : 'Standby'}
+                      title={isPlaying ? 'Playing' : media.status === 'paused' ? 'Paused' : 'Not Playing'}
+                    >
+                      <span /><span /><span /><span />
+                    </span>
+                  </div>
+
+                  {/* Seek / Progress Slider */}
+                  <div className="music-player-seek">
+                    <div className="music-capsule-range">
+                      <div className="music-capsule-fill" style={{ width: `${pct}%` }} />
+                      <input
+                        type="range"
+                        min={0}
+                        max={hasDuration ? media.durationSec : 1}
+                        step={1}
+                        value={hasDuration ? activePos : 0}
+                        disabled={!hasDuration}
+                        onChange={(e) => setSeekDraft(Number(e.target.value))}
+                        onPointerUp={(e) => {
+                          if (!hasDuration) return;
+                          const pos = Number((e.currentTarget as HTMLInputElement).value);
+                          api.media('seek', pos).then(onRefresh).catch(() => {});
+                        }}
+                        onKeyUp={(e) => {
+                          if (!hasDuration) return;
+                          const pos = Number((e.currentTarget as HTMLInputElement).value);
+                          api.media('seek', pos).then(onRefresh).catch(() => {});
+                        }}
+                        aria-label="Playback position"
+                      />
+                    </div>
+                    <div className="music-player-times">
+                      <span>{hasDuration ? formatTime(activePos) : '-:--'}</span>
+                      <span>{hasDuration ? formatTime(media.durationSec) : '--:--'}</span>
+                    </div>
+                  </div>
+
+                  {/* Transport Controls: -10s, Previous, Play/Pause, Next, +10s */}
+                  <div className="music-player-transport" role="group" aria-label="Playback controls">
+                    <button
+                      type="button"
+                      className="mp-btn mp-skip10"
+                      onClick={() => skipBy(-10)}
+                      aria-label="Skip back 10 seconds"
+                      title="Back 10s"
+                    >
+                      <RotateCcw size={21} strokeWidth={1.9} />
+                      <span>10</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="mp-btn mp-step"
+                      onClick={() => runMedia('previous')}
+                      aria-label="Previous track"
+                      title="Previous track"
+                    >
+                      <SkipBack size={30} fill="currentColor" strokeWidth={1.4} />
+                    </button>
+                    <button
+                      type="button"
+                      className={`mp-btn mp-play ${isPlaying ? 'playing' : ''}`}
+                      onClick={() => runMedia('toggle')}
+                      aria-label={isPlaying ? 'Pause' : 'Play'}
+                      title={isPlaying ? 'Pause' : 'Play'}
+                    >
+                      {isPlaying ? (
+                        <Pause size={38} fill="currentColor" strokeWidth={1.2} />
+                      ) : (
+                        <Play size={38} fill="currentColor" strokeWidth={1.2} style={{ marginLeft: 4 }} />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className="mp-btn mp-step"
+                      onClick={() => runMedia('next')}
+                      aria-label="Next track"
+                      title="Next track"
+                    >
+                      <SkipForward size={30} fill="currentColor" strokeWidth={1.4} />
+                    </button>
+                    <button
+                      type="button"
+                      className="mp-btn mp-skip10"
+                      onClick={() => skipBy(10)}
+                      aria-label="Skip forward 10 seconds"
+                      title="Forward 10s"
+                    >
+                      <RotateCw size={21} strokeWidth={1.9} />
+                      <span>10</span>
+                    </button>
+                  </div>
+
+                  {/* Volume Slider */}
+                  <div className="music-player-volume" role="group" aria-label="Volume">
+                    <button
+                      type="button"
+                      className={`mp-vol-icon ${telemetry.audio.muted ? 'muted' : ''}`}
+                      onClick={() => api.setMute('toggle').then(onRefresh).catch(() => {})}
+                      aria-label={telemetry.audio.muted ? 'Unmute audio' : 'Mute audio'}
+                      title={telemetry.audio.muted ? 'Unmute' : 'Mute'}
+                    >
+                      {telemetry.audio.muted ? (
+                        <VolumeX size={18} strokeWidth={1.9} />
+                      ) : (
+                        <Volume1 size={18} strokeWidth={1.9} />
+                      )}
+                    </button>
+                    <div className="music-capsule-range vol">
+                      <div className="music-capsule-fill bright" style={{ width: `${volPct}%` }} />
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={volPct}
+                        onChange={(e) => setVolDraft(Number(e.target.value))}
+                        onPointerUp={(e) => {
+                          const val = Number((e.currentTarget as HTMLInputElement).value);
+                          api.setVolume(val).then(onRefresh).catch(() => showToast('Volume failed', 'error'));
+                        }}
+                        onKeyUp={(e) => {
+                          const val = Number((e.currentTarget as HTMLInputElement).value);
+                          api.setVolume(val).then(onRefresh).catch(() => showToast('Volume failed', 'error'));
+                        }}
+                        aria-label="Laptop volume"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="mp-vol-icon"
+                      onClick={() => nudgeVolume(10)}
+                      aria-label="Increase volume"
+                      title="Volume +10%"
+                    >
+                      <Volume2 size={18} strokeWidth={1.9} />
+                    </button>
+                  </div>
+
+                  {/* Output / Source Pill */}
+                  <div className="music-player-output-wrap">
+                    <button
+                      type="button"
+                      className={`music-player-output-pill ${telemetry.audio.muted ? 'muted' : ''}`}
+                      onClick={() => api.setMute('toggle').then(onRefresh).catch(() => {})}
+                      title="Toggle mute"
+                    >
+                      {telemetry.audio.muted ? (
+                        <VolumeX size={14} strokeWidth={2} />
+                      ) : (
+                        <Laptop size={14} strokeWidth={2} />
+                      )}
+                      <span>{sourceLabel}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
         {tab === 'apps' && (
           <div className="stack-md">
             <div className="row">
@@ -704,7 +906,6 @@ export function LaptopModal({
             </div>
           </div>
         )}
-
         {tab === 'system' && (
           <div className="stack-md">
             <div className={`stat-card ${isLowBattery(telemetry.battery.percent, telemetry.battery.charging) ? 'is-warning' : ''}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: 18 }}>
@@ -888,7 +1089,7 @@ export function LaptopModal({
         )}
       </div>
 
-      {/* Bottom Tab Bar for Controls / Apps / System */}
+      {/* Bottom Tab Bar for Controls / Music / Apps / System */}
       <nav className="device-bottom-bar" aria-label="Laptop sections">
         <button
           type="button"
@@ -897,6 +1098,14 @@ export function LaptopModal({
         >
           <SlidersHorizontal size={20} />
           <span>Controls</span>
+        </button>
+        <button
+          type="button"
+          className={tab === 'music' ? 'active' : ''}
+          onClick={() => setTab('music')}
+        >
+          <Music size={20} />
+          <span>Music</span>
         </button>
         <button
           type="button"

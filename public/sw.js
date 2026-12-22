@@ -17,7 +17,7 @@
  *     are never queued or replayed on reconnect.
  * ========================================================================== */
 
-const SW_VERSION = '2.2.0';
+const SW_VERSION = '2.3.5';
 const CACHE_SHELL = `room-shell-v${SW_VERSION}`;
 const CACHE_ASSETS = `room-assets-v${SW_VERSION}`;
 const KEEP_CACHES = new Set([CACHE_SHELL, CACHE_ASSETS]);

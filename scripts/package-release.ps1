@@ -50,6 +50,19 @@ foreach ($folder in $folders) {
     }
 }
 
+# Include Rust desktop launcher source without the target/ build cache
+$rustSrc = Join-Path $root 'desktop-launcher'
+$rustDst = Join-Path $stageDir 'desktop-launcher'
+if (Test-Path $rustSrc) {
+    New-Item -ItemType Directory -Force -Path $rustDst | Out-Null
+    foreach ($item in @('src', '.cargo', 'Cargo.toml', 'Cargo.lock', 'build.rs')) {
+        $p = Join-Path $rustSrc $item
+        if (Test-Path $p) {
+            Copy-Item $p -Destination (Join-Path $rustDst $item) -Recurse -Force
+        }
+    }
+}
+
 # Include ONLY the generic example config (never personal data/config.json or server.log!)
 $dataStage = Join-Path $stageDir 'data'
 New-Item -ItemType Directory -Force -Path $dataStage | Out-Null

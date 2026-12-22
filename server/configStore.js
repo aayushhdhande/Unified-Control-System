@@ -13,6 +13,7 @@ export function createDefaultConfig() {
     homeName: 'My Room',
     theme: 'midnight',
     port: Number(process.env.PORT) || 3847,
+    relayUrl: '',
     shutdownDelaySec: 15,
     instantLock: false,
     laptopDevice: {

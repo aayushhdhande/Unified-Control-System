@@ -53,6 +53,29 @@ export interface SceneItem {
   actions: SceneAction[];
 }
 
+export type ConnectionTransport =
+  | 'wifi'
+  | 'bluetooth'
+  | 'hotspot'
+  | 'usb'
+  | 'ethernet'
+  | 'mdns'
+  | 'relay'
+  | 'origin'
+  | 'other'
+  | 'virtual';
+
+export interface ConnectionEndpoint {
+  url: string;
+  host: string;
+  interface: string;
+  transport: ConnectionTransport;
+  label: string;
+  priority: number;
+  latencyMs?: number | null;
+  reachable?: boolean;
+}
+
 export interface PublicConfig {
   setupComplete?: boolean;
   detectedHostname?: string;
@@ -65,7 +88,9 @@ export interface PublicConfig {
   favoriteAppIds: string[];
   scenes: SceneItem[];
   lanUrl: string;
-  lanAddresses: { interface: string; address: string }[];
+  lanAddresses: { interface: string; address: string; transport?: ConnectionTransport; label?: string }[];
+  relayUrl?: string;
+  endpoints?: ConnectionEndpoint[];
   port: number;
 }
 

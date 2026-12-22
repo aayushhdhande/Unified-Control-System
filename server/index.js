@@ -17,11 +17,57 @@ const wss = new WebSocketServer({ noServer: true });
 
 app.use(express.json({ limit: '1mb' }));
 
-// Never cache API responses (live device state, session, pairing, commands)
-app.use('/api', (_req, res, next) => {
+function isTrustedCorsOrigin(origin) {
+  if (!origin) return false;
+  try {
+    const parsed = new URL(origin);
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true;
+    if (host.endsWith('.local')) return true;
+    if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+    if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+    if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+    if (/^169\.254\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+    const savedRelay = String(configStore.get().relayUrl || '').trim();
+    if (savedRelay) {
+      try {
+        if (new URL(savedRelay).origin === parsed.origin) return true;
+      } catch {
+        // Ignore invalid relay URL
+      }
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+// Never cache API responses & allow safe LAN/relay CORS failover probes
+app.use('/api', (req, res, next) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   res.setHeader('Pragma', 'no-cache');
+  const origin = req.headers.origin;
+  if (origin && (req.path === '/ping' || isTrustedCorsOrigin(origin))) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-UCS-Token');
+    res.setHeader('Access-Control-Max-Age', '600');
+  }
+  if (req.method === 'OPTIONS') {
+    return res.status(204).end();
+  }
   next();
+});
+
+// Ultra-lightweight endpoint probe used by local-first Wi-Fi / Bluetooth tether failover
+app.get('/api/ping', (_req, res) => {
+  res.json({
+    ok: true,
+    hostname: os.hostname() || 'Windows Laptop',
+    port: configStore.get().port,
+    ts: Date.now(),
+  });
 });
 
 // Track live connected WebSocket clients (phones, tablets, laptop browser)
@@ -42,6 +88,8 @@ function getPublicConfig() {
     scenes: cfg.scenes,
     lanUrl: systemService.getPrimaryLanUrl(cfg.port),
     lanAddresses: systemService.getLanAddresses(),
+    relayUrl: cfg.relayUrl || '',
+    endpoints: systemService.getConnectionEndpoints(cfg.port, cfg.relayUrl),
     port: cfg.port,
   };
 }
@@ -143,6 +191,17 @@ app.use('/api', requireAuth);
 app.get('/api/state', async (_req, res) => {
   const state = await buildFullState(true);
   res.json({ ok: true, state });
+});
+
+app.get('/api/endpoints', (_req, res) => {
+  const cfg = configStore.get();
+  res.json({
+    ok: true,
+    hostname: os.hostname() || 'Windows Laptop',
+    port: cfg.port,
+    relayUrl: cfg.relayUrl || '',
+    endpoints: systemService.getConnectionEndpoints(cfg.port, cfg.relayUrl),
+  });
 });
 
 // Host pairing QR / PIN management
@@ -266,6 +325,22 @@ app.patch('/api/settings', (req, res) => {
   }
   if (typeof req.body?.laptopName === 'string' && req.body.laptopName.trim()) {
     patch.laptopDevice = { ...cfg.laptopDevice, name: req.body.laptopName.trim().slice(0, 48) };
+  }
+  if (typeof req.body?.relayUrl === 'string') {
+    const trimmed = req.body.relayUrl.trim();
+    if (!trimmed) {
+      patch.relayUrl = '';
+    } else {
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return res.status(400).json({ ok: false, error: 'Relay URL must start with http:// or https://' });
+        }
+        patch.relayUrl = parsed.origin;
+      } catch {
+        return res.status(400).json({ ok: false, error: 'Enter a valid relay URL (e.g., https://my-laptop.ts.net).' });
+      }
+    }
   }
   if (Object.keys(patch).length > 0) {
     configStore.patch(patch);

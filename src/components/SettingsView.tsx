@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Check, Download, Moon, QrCode, Shield, Smartphone, Sun } from 'lucide-react';
+import { Bluetooth, Check, Cloud, Download, Globe, Moon, QrCode, RefreshCw, Shield, Smartphone, Sun, Wifi } from 'lucide-react';
 import { api, getLocalDeviceName, setLocalDeviceName } from '../api';
-import type { ThemeId, UnifiedState } from '../types';
+import type { ConnectionEndpoint, ThemeId, UnifiedState } from '../types';
 import { InstallSheet } from './HomeSheets';
 
 export type AppearanceMode = 'dark' | 'light';
@@ -23,11 +23,30 @@ export interface PwaSettingsState {
   triggerInstall: () => Promise<'accepted' | 'dismissed' | 'unavailable'>;
 }
 
+export interface ConnectionSettingsState {
+  mode: 'direct' | 'relay' | 'fallback' | 'reconnecting' | 'offline';
+  activeEndpoint: ConnectionEndpoint;
+  endpoints: ConnectionEndpoint[];
+  blockedLocalEndpoints: ConnectionEndpoint[];
+  manualEndpoint: string;
+  probing: boolean;
+  probeAndSwitch: (notifySwitch?: boolean, includeRelay?: boolean) => Promise<ConnectionEndpoint | null>;
+  selectEndpoint: (url: string) => Promise<void>;
+}
+
+function TransportIcon({ transport }: { transport: ConnectionEndpoint['transport'] }) {
+  if (transport === 'bluetooth') return <Bluetooth size={15} strokeWidth={1.85} />;
+  if (transport === 'relay') return <Cloud size={15} strokeWidth={1.85} />;
+  if (transport === 'mdns' || transport === 'ethernet' || transport === 'other') return <Globe size={15} strokeWidth={1.85} />;
+  return <Wifi size={15} strokeWidth={1.85} />;
+}
+
 export function SettingsView({
   state,
   isHost,
   appearance,
   pwa,
+  connection,
   onAppearanceChange,
   onOpenPair,
   onThemeChange,
@@ -39,6 +58,7 @@ export function SettingsView({
   isHost: boolean;
   appearance: AppearanceMode;
   pwa: PwaSettingsState;
+  connection: ConnectionSettingsState;
   onAppearanceChange: (mode: AppearanceMode) => void;
   onOpenPair: () => void;
   onThemeChange: (theme: ThemeId) => void;
@@ -51,6 +71,7 @@ export function SettingsView({
   const [thisDeviceName, setThisDeviceName] = useState(getLocalDeviceName());
   const [delaySec, setDelaySec] = useState(state.config.shutdownDelaySec);
   const [instantLock, setInstantLock] = useState(state.config.instantLock);
+  const [relayUrl, setRelayUrl] = useState(state.config.relayUrl || '');
   const [installSheetOpen, setInstallSheetOpen] = useState(false);
 
   const saveGeneral = async (e: React.FormEvent) => {
@@ -63,6 +84,7 @@ export function SettingsView({
         laptopName,
         shutdownDelaySec: delaySec,
         instantLock,
+        relayUrl: relayUrl.trim(),
       });
       onRefresh();
       showToast('Settings saved', 'success');
@@ -169,10 +191,117 @@ export function SettingsView({
           <span style={{ fontSize: 14 }}>Lock laptop immediately without confirmation prompt</span>
         </label>
 
+        <label className="stack-sm" style={{ gap: 5 }}>
+          <span className="muted">Optional Remote / Cloud Relay URL</span>
+          <input
+            className="input-field"
+            placeholder="https://my-laptop.ts.net (optional)"
+            value={relayUrl}
+            onChange={(e) => setRelayUrl(e.target.value)}
+          />
+        </label>
+
         <button className="pill-btn primary" type="submit" style={{ alignSelf: 'flex-start', marginTop: 6 }}>
           Save Preferences
         </button>
       </form>
+
+      {/* Local-First Connection & Fallback */}
+      <div className="glass-panel stack-sm">
+        <div className="row-between">
+          <div style={{ minWidth: 0 }}>
+            <strong style={{ fontSize: 16 }}>Connection &amp; Fallback</strong>
+            <div className="muted" style={{ marginTop: 2 }}>
+              Prefers direct Wi-Fi or Bluetooth/Hotspot tether over cloud relays
+            </div>
+          </div>
+          <span className={`tile-badge-pill ${connection.mode === 'offline' ? '' : 'online'}`}>
+            {connection.mode === 'offline'
+              ? 'Offline'
+              : connection.mode === 'reconnecting'
+                ? 'Reconnecting'
+                : connection.activeEndpoint.label}
+          </span>
+        </div>
+
+        <div className="list-stack" style={{ marginTop: 2 }}>
+          {connection.endpoints.map((ep) => {
+            const isActive = connection.activeEndpoint.url === ep.url;
+            return (
+              <button
+                key={ep.url}
+                type="button"
+                className="list-row"
+                style={{
+                  width: '100%',
+                  textAlign: 'left',
+                  borderColor: isActive ? 'var(--hairline-strong)' : undefined,
+                  cursor: 'pointer',
+                }}
+                onClick={() => connection.selectEndpoint(isActive ? '' : ep.url)}
+              >
+                <div className="sheet-row-icon" style={{ width: 34, height: 34 }}>
+                  <TransportIcon transport={ep.transport} />
+                </div>
+                <div className="list-row-info">
+                  <div className="list-row-title">{ep.label}</div>
+                  <div className="list-row-sub" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+                      {ep.host}
+                    </span>
+                    {typeof ep.latencyMs === 'number' && (
+                      <span style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+                        · {ep.latencyMs} ms
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <span className={`tile-badge-pill ${isActive ? 'online' : ''}`}>
+                  {isActive ? 'Active' : ep.reachable === false ? 'Offline' : 'Use'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {connection.blockedLocalEndpoints.length > 0 && (
+          <div className="muted" style={{ fontSize: 12, lineHeight: 1.45 }}>
+            Browsers block silent HTTP Wi-Fi probes from an HTTPS relay page. Open direct local control directly:{' '}
+            <a
+              href={connection.blockedLocalEndpoints[0].url}
+              style={{ color: 'var(--ink)', textDecoration: 'underline' }}
+            >
+              {connection.blockedLocalEndpoints[0].url}
+            </a>
+          </div>
+        )}
+
+        <div className="row" style={{ gap: 8, marginTop: 2 }}>
+          <button
+            type="button"
+            className="pill-btn pill-sm"
+            disabled={connection.probing}
+            onClick={() => {
+              connection.probeAndSwitch(true, true).then((best) => {
+                if (best) showToast(`Best path: ${best.label} (${best.latencyMs ?? '?'} ms)`, 'success');
+                else showToast('No reachable endpoint found', 'error');
+              });
+            }}
+          >
+            <RefreshCw size={14} strokeWidth={1.85} />
+            {connection.probing ? 'Scanning…' : 'Scan & Fallback'}
+          </button>
+          {connection.manualEndpoint && (
+            <button
+              type="button"
+              className="pill-btn pill-sm"
+              onClick={() => connection.selectEndpoint('')}
+            >
+              Reset to Auto
+            </button>
+          )}
+        </div>
+      </div>
 
       {/* App Installation (Home Screen / PWA) */}
       <div className="glass-panel stack-sm">

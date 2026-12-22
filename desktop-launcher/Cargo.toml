@@ -1,0 +1,32 @@
+[package]
+name = "unified-control-system"
+version = "1.1.0"
+edition = "2021"
+description = "Lightweight native Windows desktop control center and background launcher for Unified Control System."
+
+[[bin]]
+name = "UnifiedControlSystem"
+path = "src/main.rs"
+
+[dependencies]
+tao = "0.38"
+wry = "0.58"
+tray-icon = "0.28"
+serde_json = "1"
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_System_Registry",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+winres = "0.1"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

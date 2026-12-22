@@ -1,10 +1,12 @@
-# Removes the Windows Startup shortcut for Unified Control System.
-$startup = [Environment]::GetFolderPath('Startup')
-$lnkPath = Join-Path $startup 'Unified Control System.lnk'
+# Removes Unified Control System from Windows auto-start.
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+if (Get-ItemProperty -Path $runKey -Name 'UnifiedControlSystem' -ErrorAction SilentlyContinue) {
+    Remove-ItemProperty -Path $runKey -Name 'UnifiedControlSystem' -ErrorAction SilentlyContinue
+    Write-Host "Removed UnifiedControlSystem from Windows login Run key." -ForegroundColor Green
+}
 
+$lnkPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'Unified Control System.lnk'
 if (Test-Path $lnkPath) {
     Remove-Item $lnkPath -Force
-    Write-Host "Removed Windows Startup shortcut: $lnkPath" -ForegroundColor Green
-} else {
-    Write-Host "No Unified Control System startup shortcut found." -ForegroundColor Yellow
+    Write-Host "Removed legacy Windows Startup shortcut: $lnkPath" -ForegroundColor Green
 }

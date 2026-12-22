@@ -1,27 +1,21 @@
-# Adds a silent Windows Startup shortcut for Unified Control System.
+# Registers UnifiedControlSystem.exe (--tray) to start automatically on Windows login.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$vbs = Join-Path $root 'start-silent.vbs'
-$icon = Join-Path $root 'public\favicon.ico'
+$exe = Join-Path $root 'UnifiedControlSystem.exe'
 
-if (-not (Test-Path $vbs)) {
-    Write-Error "Could not find start-silent.vbs in $root"
+if (-not (Test-Path $exe)) {
+    Write-Error "Could not find UnifiedControlSystem.exe in $root"
     exit 1
 }
 
-$startup = [Environment]::GetFolderPath('Startup')
-$lnkPath = Join-Path $startup 'Unified Control System.lnk'
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+Set-ItemProperty -Path $runKey -Name 'UnifiedControlSystem' -Value "`"$exe`" --tray"
 
-$ws = New-Object -ComObject WScript.Shell
-$shortcut = $ws.CreateShortcut($lnkPath)
-$shortcut.TargetPath = 'C:\Windows\System32\wscript.exe'
-$shortcut.Arguments = "`"$vbs`""
-$shortcut.WorkingDirectory = $root
-if (Test-Path $icon) {
-    $shortcut.IconLocation = "$icon,0"
+# Remove legacy start-silent.vbs shortcut so Windows does not start two copies.
+$lnkPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'Unified Control System.lnk'
+if (Test-Path $lnkPath) {
+    Remove-Item $lnkPath -Force
 }
-$shortcut.Description = 'Start Unified Control System silently in the background on login'
-$shortcut.Save()
 
-Write-Host "Added Windows Startup shortcut: $lnkPath" -ForegroundColor Green
-Write-Host "To remove it later, run scripts\uninstall-startup.ps1 or disable it in Task Manager -> Startup apps."
+Write-Host "Enabled Windows auto-start: `"$exe`" --tray" -ForegroundColor Green
+Write-Host "Toggle it anytime from the system tray menu or run scripts\uninstall-startup.ps1."
