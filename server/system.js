@@ -20,6 +20,23 @@ const ALLOWED_SPECIAL_KEYS = new Set([
   'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8', 'f9', 'f10', 'f11', 'f12',
 ]);
 
+const KEY_ALIASES = {
+  arrowleft: 'left',
+  arrowup: 'up',
+  arrowright: 'right',
+  arrowdown: 'down',
+  '←': 'left',
+  '↑': 'up',
+  '→': 'right',
+  '↓': 'down',
+  escape: 'esc',
+  return: 'enter',
+  delete: 'del',
+  bksp: 'backspace',
+  pgup: 'pageup',
+  pgdn: 'pagedown',
+};
+
 function normalizeShortcutCombo(raw) {
   const parts = String(raw || '')
     .trim()
@@ -28,7 +45,7 @@ function normalizeShortcutCombo(raw) {
     .map((p) => p.trim())
     .filter(Boolean);
   if (parts.length === 0 || parts.length > 4) {
-    return { ok: false, error: 'Use 1 to 4 keys joined by + (e.g., ctrl+shift+s or f11).' };
+    return { ok: false, error: 'Use 1 to 4 keys joined by + (e.g., ctrl+shift+s, win+right, or f11).' };
   }
   const normalized = [];
   for (let i = 0; i < parts.length; i += 1) {
@@ -39,11 +56,12 @@ function normalizeShortcutCombo(raw) {
       }
       normalized.push(p === 'control' ? 'ctrl' : p === 'meta' || p === 'cmd' ? 'win' : p);
     } else {
-      const isSingleAlnum = /^[a-z0-9]$/.test(p);
-      if (!isSingleAlnum && !ALLOWED_SPECIAL_KEYS.has(p)) {
+      const mapped = KEY_ALIASES[p] || p;
+      const isSingleAlnum = /^[a-z0-9]$/.test(mapped);
+      if (!isSingleAlnum && !ALLOWED_SPECIAL_KEYS.has(mapped)) {
         return { ok: false, error: `Unsupported key "${p}". Use A-Z, 0-9, F1-F12, Enter, Esc, Tab, Space, arrows, Home/End, PgUp/PgDn, or Del.` };
       }
-      normalized.push(p);
+      normalized.push(mapped);
     }
   }
   const combo = normalized.join('+');
@@ -378,6 +396,9 @@ class SystemService {
         const check = normalizeShortcutCombo(step.combo);
         if (!check.ok) return check;
         actions.push({ type: 'shortcut', combo: check.combo });
+      } else if (type === 'desktop') {
+        const idx = Math.max(1, Math.min(20, Math.round(Number(step.value) || 1)));
+        actions.push({ type: 'desktop', value: idx });
       } else if (type === 'power') {
         const cmd = String(step.command || '').toLowerCase();
         if (!ALLOWED_POWER_COMMANDS.has(cmd)) return { ok: false, error: 'Invalid power action step.' };
@@ -462,6 +483,8 @@ class SystemService {
         results.push({ step: 'media', ...(await mediaService.control(step.command)) });
       } else if (step.type === 'shortcut') {
         results.push({ step: 'shortcut', ...(await winControl.sendMacro(step.combo)) });
+      } else if (step.type === 'desktop') {
+        results.push({ step: 'desktop', ...(await winControl.switchDesktop(Number(step.value) || 1)) });
       } else if (step.type === 'launchApp') {
         results.push({ step: 'launchApp', ...(await appsService.launchById(step.target)) });
       } else if (step.type === 'openBrave' || step.type === 'openUrl') {

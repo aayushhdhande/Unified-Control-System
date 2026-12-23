@@ -26,15 +26,23 @@ describe('systemService scene validation and WoL', () => {
       { type: 'volume', value: 45 },
       { type: 'shortcut', combo: 'Win+Shift+S' },
       { type: 'shortcut', combo: 'F11' },
+      { type: 'shortcut', combo: 'Win+ArrowRight' },
+      { type: 'shortcut', combo: 'ctrl+←' },
+      { type: 'shortcut', combo: 'arrowup' },
+      { type: 'desktop', value: 3 },
       { type: 'power', command: 'lock' },
     ]);
     assert.equal(res.ok, true);
-    assert.equal(res.actions.length, 7);
+    assert.equal(res.actions.length, 11);
     assert.equal(res.actions[0].type, 'openUrl');
     assert.equal(res.actions[1].type, 'openBrave');
     assert.equal(res.actions[3].value, 45);
     assert.deepEqual(res.actions[4], { type: 'shortcut', combo: 'win+shift+s' });
     assert.deepEqual(res.actions[5], { type: 'shortcut', combo: 'f11' });
+    assert.deepEqual(res.actions[6], { type: 'shortcut', combo: 'win+right' });
+    assert.deepEqual(res.actions[7], { type: 'shortcut', combo: 'ctrl+left' });
+    assert.deepEqual(res.actions[8], { type: 'shortcut', combo: 'up' });
+    assert.deepEqual(res.actions[9], { type: 'desktop', value: 3 });
   });
 
   it('rejects invalid scene steps, non-http URLs, bad shortcuts, empty arrays, and >20 steps', () => {

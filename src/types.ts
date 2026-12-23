@@ -35,6 +35,7 @@ export type SceneActionType =
   | 'brightness'
   | 'media'
   | 'shortcut'
+  | 'desktop'
   | 'power';
 
 export interface SceneAction {

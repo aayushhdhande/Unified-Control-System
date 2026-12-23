@@ -667,6 +667,7 @@ export function App() {
       <SceneBuilderModal
         open={sceneBuilderOpen}
         editingScene={editingScene}
+        desktopCount={Math.max(1, telemetry.desktops?.count || 1)}
         onClose={() => {
           setSceneBuilderOpen(false);
           setEditingScene(null);

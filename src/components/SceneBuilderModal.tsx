@@ -7,6 +7,7 @@ import {
   Gamepad2,
   Globe,
   Keyboard,
+  LayoutGrid,
   Lock,
   MonitorOff,
   Moon,
@@ -49,6 +50,7 @@ const ACTION_PALETTE: { type: SceneActionType; label: string; color: string; hin
   { type: 'brightness', label: 'Set Brightness', color: '#c99438', hint: 'Adjust internal display brightness' },
   { type: 'media', label: 'Media Control', color: '#8f5f8c', hint: 'Play, pause, or skip tracks' },
   { type: 'shortcut', label: 'Keyboard Shortcut', color: '#4f7a7a', hint: 'Press a key combo like Ctrl+Shift+S or F11' },
+  { type: 'desktop', label: 'Switch Desktop', color: '#3a88a8', hint: 'Focus a virtual desktop (Space) on your laptop' },
   { type: 'power', label: 'Power & Screen', color: '#b85a64', hint: 'Lock, screen off, sleep, hibernate, shutdown' },
 ];
 
@@ -61,12 +63,44 @@ const SHORTCUT_PRESETS: { label: string; combo: string }[] = [
   { label: 'F11', combo: 'f11' },
 ];
 
+const SHORTCUT_MODIFIERS = ['ctrl', 'alt', 'shift', 'win'] as const;
+
+const ARROW_KEYS: { label: string; key: string; name: string }[] = [
+  { label: '←', key: 'left', name: 'Left Arrow' },
+  { label: '↑', key: 'up', name: 'Up Arrow' },
+  { label: '↓', key: 'down', name: 'Down Arrow' },
+  { label: '→', key: 'right', name: 'Right Arrow' },
+];
+
 const SPECIAL_KEY_MAP: Record<string, string> = {
   Enter: 'enter',
   Backspace: 'backspace',
   Tab: 'tab',
   Escape: 'esc',
   ' ': 'space',
+  Spacebar: 'space',
+  Delete: 'del',
+  ArrowLeft: 'left',
+  ArrowUp: 'up',
+  ArrowRight: 'right',
+  ArrowDown: 'down',
+  Left: 'left',
+  Up: 'up',
+  Right: 'right',
+  Down: 'down',
+  PageUp: 'pageup',
+  PageDown: 'pagedown',
+  Home: 'home',
+  End: 'end',
+};
+
+const CODE_KEY_MAP: Record<string, string> = {
+  Enter: 'enter',
+  NumpadEnter: 'enter',
+  Backspace: 'backspace',
+  Tab: 'tab',
+  Escape: 'esc',
+  Space: 'space',
   Delete: 'del',
   ArrowLeft: 'left',
   ArrowUp: 'up',
@@ -78,21 +112,73 @@ const SPECIAL_KEY_MAP: Record<string, string> = {
   End: 'end',
 };
 
-function eventToShortcutCombo(e: React.KeyboardEvent): string | null {
-  const key = e.key;
-  if (key === 'Control' || key === 'Alt' || key === 'Shift' || key === 'Meta') return null;
+function toggleShortcutModifier(current: string | undefined, mod: string): string {
+  const parts = String(current || '')
+    .toLowerCase()
+    .split('+')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const modSet = new Set<string>(parts.slice(0, Math.max(0, parts.length - 1)).filter((p) => (SHORTCUT_MODIFIERS as readonly string[]).includes(p)));
+  const last = parts[parts.length - 1] || '';
+  const hasMain = last && !(SHORTCUT_MODIFIERS as readonly string[]).includes(last);
+  const main = hasMain ? last : '';
+  if (parts.length === 1 && (SHORTCUT_MODIFIERS as readonly string[]).includes(parts[0])) {
+    modSet.add(parts[0]);
+  }
+  if (modSet.has(mod)) modSet.delete(mod);
+  else if (modSet.size < 3) modSet.add(mod);
+  const ordered = SHORTCUT_MODIFIERS.filter((m) => modSet.has(m));
+  return main ? [...ordered, main].join('+') : ordered.join('+');
+}
 
-  let main = SPECIAL_KEY_MAP[key] || '';
+function setShortcutMainKey(current: string | undefined, mainKey: string): string {
+  const parts = String(current || '')
+    .toLowerCase()
+    .split('+')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const mods = parts.filter((p) => (SHORTCUT_MODIFIERS as readonly string[]).includes(p)).slice(0, 3);
+  const ordered = SHORTCUT_MODIFIERS.filter((m) => mods.includes(m));
+  return [...ordered, mainKey].join('+');
+}
+
+function getShortcutMods(current: string | undefined): Set<string> {
+  const parts = String(current || '')
+    .toLowerCase()
+    .split('+')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return new Set(parts.filter((p) => (SHORTCUT_MODIFIERS as readonly string[]).includes(p)));
+}
+
+function eventToModifiers(e: KeyboardEvent): string[] {
+  const mods: string[] = [];
+  if (e.ctrlKey || e.code === 'ControlLeft' || e.code === 'ControlRight' || e.key === 'Control') mods.push('ctrl');
+  if (e.altKey || e.code === 'AltLeft' || e.code === 'AltRight' || e.key === 'Alt') mods.push('alt');
+  if (e.shiftKey || e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.key === 'Shift') mods.push('shift');
+  if (e.metaKey || e.code === 'MetaLeft' || e.code === 'MetaRight' || e.key === 'Meta' || e.key === 'OS') mods.push('win');
+  return mods.slice(0, 3);
+}
+
+function eventToShortcutCombo(e: KeyboardEvent): string | null {
+  const key = e.key;
+  const code = e.code || '';
+  if (key === 'Control' || key === 'Alt' || key === 'Shift' || key === 'Meta' || key === 'OS' ||
+      code === 'ControlLeft' || code === 'ControlRight' || code === 'AltLeft' || code === 'AltRight' ||
+      code === 'ShiftLeft' || code === 'ShiftRight' || code === 'MetaLeft' || code === 'MetaRight') {
+    return null;
+  }
+
+  let main = SPECIAL_KEY_MAP[key] || CODE_KEY_MAP[code] || '';
   if (!main && /^F([1-9]|1[0-2])$/i.test(key)) main = key.toLowerCase();
+  if (!main && /^F([1-9]|1[0-2])$/i.test(code)) main = code.toLowerCase();
   if (!main && /^[a-z0-9]$/i.test(key)) main = key.toLowerCase();
+  if (!main && /^Key([A-Z])$/.test(code)) main = code.slice(3).toLowerCase();
+  if (!main && /^Digit([0-9])$/.test(code)) main = code.slice(5);
   if (!main) return null;
 
-  const mods: string[] = [];
-  if (e.ctrlKey) mods.push('ctrl');
-  if (e.altKey) mods.push('alt');
-  if (e.shiftKey) mods.push('shift');
-  if (e.metaKey) mods.push('win');
-  return [...mods.slice(0, 3), main].join('+');
+  const mods = eventToModifiers(e);
+  return [...mods, main].join('+');
 }
 
 function stepIcon(type: SceneActionType) {
@@ -104,6 +190,7 @@ function stepIcon(type: SceneActionType) {
   if (type === 'brightness') return <Sun size={15} />;
   if (type === 'media') return <Music2 size={15} />;
   if (type === 'shortcut') return <Keyboard size={15} />;
+  if (type === 'desktop') return <LayoutGrid size={15} />;
   return <Power size={15} />;
 }
 
@@ -121,18 +208,21 @@ function defaultAction(type: SceneActionType, apps: AppItem[]): SceneAction {
   if (type === 'brightness') return { type, value: 60 };
   if (type === 'media') return { type, command: 'pause' };
   if (type === 'shortcut') return { type, combo: '' };
+  if (type === 'desktop') return { type, value: 1 };
   return { type, command: 'lock' };
 }
 
 export function SceneBuilderModal({
   open,
   editingScene,
+  desktopCount = 1,
   onClose,
   onSaved,
   showToast,
 }: {
   open: boolean;
   editingScene: SceneItem | null;
+  desktopCount?: number;
   onClose: () => void;
   onSaved: () => void;
   showToast: (text: string, kind?: 'info' | 'success' | 'error') => void;
@@ -144,11 +234,13 @@ export function SceneBuilderModal({
   const [apps, setApps] = useState<AppItem[]>([]);
   const [showPicker, setShowPicker] = useState(false);
   const [recordingIdx, setRecordingIdx] = useState<number | null>(null);
+  const [recordingPreview, setRecordingPreview] = useState<string>('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open) {
       setRecordingIdx(null);
+      setRecordingPreview('');
       return;
     }
     api
@@ -170,6 +262,49 @@ export function SceneBuilderModal({
       setShowPicker(true);
     }
   }, [open, editingScene]);
+
+  // Global capture-phase recorder so Record works reliably regardless of focus, readOnly, or arrow keys
+  useEffect(() => {
+    if (!open || recordingIdx === null) {
+      setRecordingPreview('');
+      return;
+    }
+    const targetIdx = recordingIdx;
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const mods = eventToModifiers(e);
+      if (e.key === 'Escape' && mods.length === 0) {
+        setRecordingIdx(null);
+        setRecordingPreview('');
+        return;
+      }
+      const combo = eventToShortcutCombo(e);
+      if (combo) {
+        setSteps((prev) => prev.map((s, i) => (i === targetIdx ? { ...s, combo } : s)));
+        setRecordingIdx(null);
+        setRecordingPreview('');
+      } else if (mods.length > 0) {
+        setRecordingPreview(`${mods.join('+')}+…`);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      const mods = eventToModifiers(e).filter((m) => {
+        if (m === 'ctrl') return e.ctrlKey;
+        if (m === 'alt') return e.altKey;
+        if (m === 'shift') return e.shiftKey;
+        if (m === 'win') return e.metaKey;
+        return false;
+      });
+      setRecordingPreview(mods.length > 0 ? `${mods.join('+')}+…` : '');
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp, true);
+    };
+  }, [open, recordingIdx]);
 
   if (!open) return null;
 
@@ -500,27 +635,10 @@ export function SceneBuilderModal({
                             <div className="row" style={{ gap: 8 }}>
                               <input
                                 className="input-field"
-                                placeholder="e.g., ctrl+shift+s, alt+f4, f11"
-                                value={recordingIdx === idx ? 'Press key combination…' : step.combo || ''}
+                                placeholder="e.g., ctrl+shift+s, alt+left, f11"
+                                value={recordingIdx === idx ? (recordingPreview || 'Press any key or combo…') : step.combo || ''}
                                 readOnly={recordingIdx === idx}
                                 onChange={(e) => updateStep(idx, { combo: e.target.value.toLowerCase() })}
-                                onKeyDown={(e) => {
-                                  if (recordingIdx !== idx) return;
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
-                                    setRecordingIdx(null);
-                                    return;
-                                  }
-                                  const recorded = eventToShortcutCombo(e);
-                                  if (recorded) {
-                                    updateStep(idx, { combo: recorded });
-                                    setRecordingIdx(null);
-                                  }
-                                }}
-                                onBlur={() => {
-                                  if (recordingIdx === idx) setRecordingIdx(null);
-                                }}
                                 autoComplete="off"
                                 autoCapitalize="off"
                                 spellCheck={false}
@@ -530,18 +648,52 @@ export function SceneBuilderModal({
                                 type="button"
                                 className={`pill-btn pill-sm ${recordingIdx === idx ? 'primary' : ''}`}
                                 style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
-                                onClick={(e) => {
-                                  const next = recordingIdx === idx ? null : idx;
-                                  setRecordingIdx(next);
-                                  if (next !== null) {
-                                    const input = e.currentTarget.previousElementSibling as HTMLInputElement | null;
-                                    input?.focus();
-                                  }
+                                onClick={() => {
+                                  setRecordingPreview('');
+                                  setRecordingIdx((prev) => (prev === idx ? null : idx));
                                 }}
                               >
                                 <Keyboard size={14} />
-                                {recordingIdx === idx ? 'Listening…' : 'Record'}
+                                {recordingIdx === idx ? 'Cancel' : 'Record'}
                               </button>
+                            </div>
+                            <div className="row-wrap" style={{ gap: 6, alignItems: 'center' }}>
+                              {SHORTCUT_MODIFIERS.map((mod) => {
+                                const active = getShortcutMods(step.combo).has(mod);
+                                return (
+                                  <button
+                                    key={mod}
+                                    type="button"
+                                    className={`trackpad-key-chip ${active ? 'active' : ''}`}
+                                    style={{ height: 26, padding: '0 8px', fontSize: 11, textTransform: 'capitalize' }}
+                                    onClick={() => {
+                                      setRecordingIdx(null);
+                                      updateStep(idx, { combo: toggleShortcutModifier(step.combo, mod) });
+                                    }}
+                                  >
+                                    {mod}
+                                  </button>
+                                );
+                              })}
+                              {ARROW_KEYS.map((arrow) => {
+                                const active = String(step.combo || '').toLowerCase().split('+').pop() === arrow.key;
+                                return (
+                                  <button
+                                    key={arrow.key}
+                                    type="button"
+                                    className={`trackpad-key-chip ${active ? 'active' : ''}`}
+                                    style={{ height: 26, minWidth: 28, padding: '0 8px', fontSize: 13 }}
+                                    title={arrow.name}
+                                    aria-label={arrow.name}
+                                    onClick={() => {
+                                      setRecordingIdx(null);
+                                      updateStep(idx, { combo: setShortcutMainKey(step.combo, arrow.key) });
+                                    }}
+                                  >
+                                    {arrow.label}
+                                  </button>
+                                );
+                              })}
                             </div>
                             <div className="row-wrap" style={{ gap: 6 }}>
                               {SHORTCUT_PRESETS.map((preset) => (
@@ -560,10 +712,36 @@ export function SceneBuilderModal({
                               ))}
                             </div>
                             <span className="muted" style={{ fontSize: 11 }}>
-                              Modifiers: ctrl, alt, shift, win · Keys: A-Z, 0-9, F1-F12, Enter, Esc, Tab, Space, arrows, Del
+                              Click Record and press any key/combo (Esc cancels) — or tap modifiers + arrows above for Win+Arrow snaps.
                             </span>
                           </div>
                         )}
+
+                        {step.type === 'desktop' && (() => {
+                          const selected = Math.max(1, Number(step.value) || 1);
+                          const count = Math.max(1, desktopCount, selected);
+                          return (
+                            <div className="row-between" style={{ gap: 10 }}>
+                              <div className="row-wrap" style={{ gap: 6 }}>
+                                {Array.from({ length: count }, (_, i) => i + 1).map((num) => (
+                                  <button
+                                    key={num}
+                                    type="button"
+                                    className={`desktop-pill ${selected === num ? 'active' : ''}`}
+                                    onClick={() => updateStep(idx, { value: num })}
+                                    aria-label={`Desktop ${num}`}
+                                    aria-pressed={selected === num}
+                                  >
+                                    {num}
+                                  </button>
+                                ))}
+                              </div>
+                              <span className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+                                Space {selected}
+                              </span>
+                            </div>
+                          );
+                        })()}
 
                         {step.type === 'power' && (
                           <select
