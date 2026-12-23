@@ -7,7 +7,7 @@
   "tlsCertPath": "",
   "tlsKeyPath": "",
   "webhookAllowlist": [],
-  "preferredBrowser": "default",
+  "preferredBrowser": "brave",
   "protectedProcesses": ["explorer", "dwm", "taskmgr", "cmd", "powershell", "pwsh", "windowsterminal", "conhost", "node"],
   "knownTrayProcesses": ["EpicGamesLauncher", "Steam", "steamwebhelper", "Discord", "Spotify", "obs64", "RiotClientServices", "Battle.net", "Origin", "EADesktop", "UbisoftConnect", "Telegram"],
   "batteryAlerts": {

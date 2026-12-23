@@ -372,7 +372,7 @@ class AppsService {
     }
 
     const cfg = configStore.get();
-    const requested = String(options.browser || cfg.preferredBrowser || 'default').toLowerCase();
+    const requested = String(options.browser || cfg.preferredBrowser || 'brave').toLowerCase();
     const match = requested !== 'default' ? findBrowserExe(requested) : null;
 
     if (match) {
@@ -426,7 +426,7 @@ class AppsService {
   }
 
   openValidatedUrl(rawUrl) {
-    return this.openUrl(rawUrl, { newWindow: false, fullscreen: false });
+    return this.openUrl(rawUrl, { browser: 'brave', newWindow: false, fullscreen: false });
   }
 
   async launchById(appId) {
@@ -450,7 +450,7 @@ class AppsService {
       }
 
       if (custom.kind === 'url') {
-        const res = this.openUrl(custom.target, { newWindow: false, fullscreen: false });
+        const res = this.openUrl(custom.target, { browser: 'brave', newWindow: false, fullscreen: false });
         return res.ok ? { ok: true, name: custom.name } : res;
       }
 

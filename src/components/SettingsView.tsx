@@ -107,7 +107,7 @@ export function SettingsView({
   const [thisDeviceName, setThisDeviceName] = useState(getLocalDeviceName());
   const [delaySec, setDelaySec] = useState(state.config.shutdownDelaySec);
   const [instantLock, setInstantLock] = useState(state.config.instantLock);
-  const [preferredBrowser, setPreferredBrowser] = useState<BrowserId>(state.config.preferredBrowser || 'default');
+  const [preferredBrowser, setPreferredBrowser] = useState<BrowserId>(state.config.preferredBrowser || 'brave');
   const [relayUrl, setRelayUrl] = useState(state.config.relayUrl || '');
   const [batEnabled, setBatEnabled] = useState(Boolean(state.config.batteryAlerts?.enabled));
   const [batLow, setBatLow] = useState(state.config.batteryAlerts?.lowThreshold ?? 20);
@@ -291,8 +291,8 @@ export function SettingsView({
             value={preferredBrowser}
             onChange={(e) => setPreferredBrowser(e.target.value as BrowserId)}
           >
-            <option value="default">Windows Default Browser</option>
             <option value="brave">Brave Browser</option>
+            <option value="default">Windows Default Browser</option>
             <option value="chrome">Google Chrome</option>
             <option value="edge">Microsoft Edge</option>
             <option value="firefox">Firefox</option>

@@ -128,7 +128,7 @@ function getPublicConfig() {
     instantLock: cfg.instantLock,
     trustProxy: Boolean(cfg.trustProxy),
     tlsEnabled: usingTls,
-    preferredBrowser: cfg.preferredBrowser || 'default',
+    preferredBrowser: cfg.preferredBrowser || 'brave',
     protectedProcesses: cfg.protectedProcesses || [],
     knownTrayProcesses: cfg.knownTrayProcesses || [],
     batteryAlerts: cfg.batteryAlerts || { enabled: false, lowThreshold: 20, highThreshold: 100 },

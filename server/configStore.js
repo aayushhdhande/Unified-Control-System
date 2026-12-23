@@ -103,7 +103,7 @@ export function createDefaultConfig() {
     tlsCertPath: '',
     tlsKeyPath: '',
     webhookAllowlist: [],
-    preferredBrowser: 'default',
+    preferredBrowser: 'brave',
     relayUrl: '',
     shutdownDelaySec: 15,
     instantLock: false,
@@ -236,7 +236,7 @@ class ConfigStore {
         webhookAllowlist: Array.isArray(raw.webhookAllowlist) ? raw.webhookAllowlist : [],
         preferredBrowser: ['default', 'brave', 'chrome', 'edge', 'firefox'].includes(raw.preferredBrowser)
           ? raw.preferredBrowser
-          : 'default',
+          : 'brave',
         protectedProcesses: Array.isArray(raw.protectedProcesses)
           ? raw.protectedProcesses
           : defaults.protectedProcesses,
