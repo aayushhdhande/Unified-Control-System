@@ -6,6 +6,7 @@ import {
   Film,
   Gamepad2,
   Globe,
+  Keyboard,
   Lock,
   MonitorOff,
   Moon,
@@ -47,8 +48,52 @@ const ACTION_PALETTE: { type: SceneActionType; label: string; color: string; hin
   { type: 'mute', label: 'Mute / Unmute', color: '#3f8a84', hint: 'Silence or restore audio' },
   { type: 'brightness', label: 'Set Brightness', color: '#c99438', hint: 'Adjust internal display brightness' },
   { type: 'media', label: 'Media Control', color: '#8f5f8c', hint: 'Play, pause, or skip tracks' },
+  { type: 'shortcut', label: 'Keyboard Shortcut', color: '#4f7a7a', hint: 'Press a key combo like Ctrl+Shift+S or F11' },
   { type: 'power', label: 'Power & Screen', color: '#b85a64', hint: 'Lock, screen off, sleep, hibernate, shutdown' },
 ];
+
+const SHORTCUT_PRESETS: { label: string; combo: string }[] = [
+  { label: 'Win+D', combo: 'win+d' },
+  { label: 'Win+Shift+S', combo: 'win+shift+s' },
+  { label: 'Alt+Tab', combo: 'alt+tab' },
+  { label: 'Alt+F4', combo: 'alt+f4' },
+  { label: 'Ctrl+Shift+Esc', combo: 'ctrl+shift+esc' },
+  { label: 'F11', combo: 'f11' },
+];
+
+const SPECIAL_KEY_MAP: Record<string, string> = {
+  Enter: 'enter',
+  Backspace: 'backspace',
+  Tab: 'tab',
+  Escape: 'esc',
+  ' ': 'space',
+  Delete: 'del',
+  ArrowLeft: 'left',
+  ArrowUp: 'up',
+  ArrowRight: 'right',
+  ArrowDown: 'down',
+  PageUp: 'pageup',
+  PageDown: 'pagedown',
+  Home: 'home',
+  End: 'end',
+};
+
+function eventToShortcutCombo(e: React.KeyboardEvent): string | null {
+  const key = e.key;
+  if (key === 'Control' || key === 'Alt' || key === 'Shift' || key === 'Meta') return null;
+
+  let main = SPECIAL_KEY_MAP[key] || '';
+  if (!main && /^F([1-9]|1[0-2])$/i.test(key)) main = key.toLowerCase();
+  if (!main && /^[a-z0-9]$/i.test(key)) main = key.toLowerCase();
+  if (!main) return null;
+
+  const mods: string[] = [];
+  if (e.ctrlKey) mods.push('ctrl');
+  if (e.altKey) mods.push('alt');
+  if (e.shiftKey) mods.push('shift');
+  if (e.metaKey) mods.push('win');
+  return [...mods.slice(0, 3), main].join('+');
+}
 
 function stepIcon(type: SceneActionType) {
   if (type === 'launchApp') return <Rocket size={15} />;
@@ -58,6 +103,7 @@ function stepIcon(type: SceneActionType) {
   if (type === 'mute') return <VolumeX size={15} />;
   if (type === 'brightness') return <Sun size={15} />;
   if (type === 'media') return <Music2 size={15} />;
+  if (type === 'shortcut') return <Keyboard size={15} />;
   return <Power size={15} />;
 }
 
@@ -74,6 +120,7 @@ function defaultAction(type: SceneActionType, apps: AppItem[]): SceneAction {
   if (type === 'mute') return { type, value: true };
   if (type === 'brightness') return { type, value: 60 };
   if (type === 'media') return { type, command: 'pause' };
+  if (type === 'shortcut') return { type, combo: '' };
   return { type, command: 'lock' };
 }
 
@@ -96,10 +143,14 @@ export function SceneBuilderModal({
   const [steps, setSteps] = useState<SceneAction[]>([]);
   const [apps, setApps] = useState<AppItem[]>([]);
   const [showPicker, setShowPicker] = useState(false);
+  const [recordingIdx, setRecordingIdx] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setRecordingIdx(null);
+      return;
+    }
     api
       .getApps(false, true)
       .then((res) => setApps(res.apps))
@@ -442,6 +493,76 @@ export function SceneBuilderModal({
                             <option value="previous">Previous Track</option>
                             <option value="stop">Stop</option>
                           </select>
+                        )}
+
+                        {step.type === 'shortcut' && (
+                          <div className="stack-sm" style={{ gap: 8 }}>
+                            <div className="row" style={{ gap: 8 }}>
+                              <input
+                                className="input-field"
+                                placeholder="e.g., ctrl+shift+s, alt+f4, f11"
+                                value={recordingIdx === idx ? 'Press key combination…' : step.combo || ''}
+                                readOnly={recordingIdx === idx}
+                                onChange={(e) => updateStep(idx, { combo: e.target.value.toLowerCase() })}
+                                onKeyDown={(e) => {
+                                  if (recordingIdx !== idx) return;
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+                                    setRecordingIdx(null);
+                                    return;
+                                  }
+                                  const recorded = eventToShortcutCombo(e);
+                                  if (recorded) {
+                                    updateStep(idx, { combo: recorded });
+                                    setRecordingIdx(null);
+                                  }
+                                }}
+                                onBlur={() => {
+                                  if (recordingIdx === idx) setRecordingIdx(null);
+                                }}
+                                autoComplete="off"
+                                autoCapitalize="off"
+                                spellCheck={false}
+                                required
+                              />
+                              <button
+                                type="button"
+                                className={`pill-btn pill-sm ${recordingIdx === idx ? 'primary' : ''}`}
+                                style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                                onClick={(e) => {
+                                  const next = recordingIdx === idx ? null : idx;
+                                  setRecordingIdx(next);
+                                  if (next !== null) {
+                                    const input = e.currentTarget.previousElementSibling as HTMLInputElement | null;
+                                    input?.focus();
+                                  }
+                                }}
+                              >
+                                <Keyboard size={14} />
+                                {recordingIdx === idx ? 'Listening…' : 'Record'}
+                              </button>
+                            </div>
+                            <div className="row-wrap" style={{ gap: 6 }}>
+                              {SHORTCUT_PRESETS.map((preset) => (
+                                <button
+                                  key={preset.combo}
+                                  type="button"
+                                  className={`trackpad-key-chip ${step.combo === preset.combo ? 'active' : ''}`}
+                                  style={{ height: 26, padding: '0 8px', fontSize: 11 }}
+                                  onClick={() => {
+                                    setRecordingIdx(null);
+                                    updateStep(idx, { combo: preset.combo });
+                                  }}
+                                >
+                                  {preset.label}
+                                </button>
+                              ))}
+                            </div>
+                            <span className="muted" style={{ fontSize: 11 }}>
+                              Modifiers: ctrl, alt, shift, win · Keys: A-Z, 0-9, F1-F12, Enter, Esc, Tab, Space, arrows, Del
+                            </span>
+                          </div>
                         )}
 
                         {step.type === 'power' && (

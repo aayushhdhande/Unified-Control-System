@@ -12,6 +12,46 @@ const ALLOWED_SCENE_ICONS = new Set([
 ]);
 const ALLOWED_MEDIA_COMMANDS = new Set(['play', 'pause', 'toggle', 'next', 'previous', 'stop']);
 const ALLOWED_POWER_COMMANDS = new Set(['lock', 'displayoff', 'sleep', 'hibernate', 'restart', 'shutdown']);
+const ALLOWED_MODIFIERS = new Set(['ctrl', 'control', 'alt', 'shift', 'win', 'meta', 'cmd']);
+const ALLOWED_SPECIAL_KEYS = new Set([
+  'enter', 'return', 'backspace', 'bksp', 'tab', 'esc', 'escape', 'space',
+  'delete', 'del', 'left', 'up', 'right', 'down',
+  'pageup', 'pgup', 'pagedown', 'pgdn', 'home', 'end',
+  'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8', 'f9', 'f10', 'f11', 'f12',
+]);
+
+function normalizeShortcutCombo(raw) {
+  const parts = String(raw || '')
+    .trim()
+    .toLowerCase()
+    .split('+')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 0 || parts.length > 4) {
+    return { ok: false, error: 'Use 1 to 4 keys joined by + (e.g., ctrl+shift+s or f11).' };
+  }
+  const normalized = [];
+  for (let i = 0; i < parts.length; i += 1) {
+    const p = parts[i];
+    if (i < parts.length - 1) {
+      if (!ALLOWED_MODIFIERS.has(p)) {
+        return { ok: false, error: `Invalid modifier "${p}". Use ctrl, alt, shift, or win before the final key.` };
+      }
+      normalized.push(p === 'control' ? 'ctrl' : p === 'meta' || p === 'cmd' ? 'win' : p);
+    } else {
+      const isSingleAlnum = /^[a-z0-9]$/.test(p);
+      if (!isSingleAlnum && !ALLOWED_SPECIAL_KEYS.has(p)) {
+        return { ok: false, error: `Unsupported key "${p}". Use A-Z, 0-9, F1-F12, Enter, Esc, Tab, Space, arrows, Home/End, PgUp/PgDn, or Del.` };
+      }
+      normalized.push(p);
+    }
+  }
+  const combo = normalized.join('+');
+  if (!/^[a-z0-9+]{1,32}$/.test(combo)) {
+    return { ok: false, error: 'Shortcut format is invalid.' };
+  }
+  return { ok: true, combo };
+}
 
 function sleepMs(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -334,6 +374,10 @@ class SystemService {
         const cmd = String(step.command || '').toLowerCase();
         if (!ALLOWED_MEDIA_COMMANDS.has(cmd)) return { ok: false, error: 'Invalid media command step.' };
         actions.push({ type: 'media', command: cmd });
+      } else if (type === 'shortcut') {
+        const check = normalizeShortcutCombo(step.combo);
+        if (!check.ok) return check;
+        actions.push({ type: 'shortcut', combo: check.combo });
       } else if (type === 'power') {
         const cmd = String(step.command || '').toLowerCase();
         if (!ALLOWED_POWER_COMMANDS.has(cmd)) return { ok: false, error: 'Invalid power action step.' };
@@ -416,6 +460,8 @@ class SystemService {
         results.push({ step: 'brightness', ...(await winControl.setBrightness(step.value)) });
       } else if (step.type === 'media') {
         results.push({ step: 'media', ...(await mediaService.control(step.command)) });
+      } else if (step.type === 'shortcut') {
+        results.push({ step: 'shortcut', ...(await winControl.sendMacro(step.combo)) });
       } else if (step.type === 'launchApp') {
         results.push({ step: 'launchApp', ...(await appsService.launchById(step.target)) });
       } else if (step.type === 'openBrave' || step.type === 'openUrl') {

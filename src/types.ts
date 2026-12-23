@@ -34,6 +34,7 @@ export type SceneActionType =
   | 'mute'
   | 'brightness'
   | 'media'
+  | 'shortcut'
   | 'power';
 
 export interface SceneAction {
@@ -45,6 +46,7 @@ export interface SceneAction {
   newWindow?: boolean;
   fullscreen?: boolean;
   seconds?: number;
+  combo?: string;
 }
 
 export interface SceneItem {

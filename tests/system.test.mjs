@@ -24,19 +24,27 @@ describe('systemService scene validation and WoL', () => {
       { type: 'openBrave', url: 'https://music.youtube.com', newWindow: false, fullscreen: true },
       { type: 'wait', seconds: 2 },
       { type: 'volume', value: 45 },
+      { type: 'shortcut', combo: 'Win+Shift+S' },
+      { type: 'shortcut', combo: 'F11' },
       { type: 'power', command: 'lock' },
     ]);
     assert.equal(res.ok, true);
-    assert.equal(res.actions.length, 5);
+    assert.equal(res.actions.length, 7);
     assert.equal(res.actions[0].type, 'openUrl');
     assert.equal(res.actions[1].type, 'openBrave');
     assert.equal(res.actions[3].value, 45);
+    assert.deepEqual(res.actions[4], { type: 'shortcut', combo: 'win+shift+s' });
+    assert.deepEqual(res.actions[5], { type: 'shortcut', combo: 'f11' });
   });
 
-  it('rejects invalid scene steps, non-http URLs, empty arrays, and >20 steps', () => {
+  it('rejects invalid scene steps, non-http URLs, bad shortcuts, empty arrays, and >20 steps', () => {
     assert.equal(systemService.validateSceneActions([]).ok, false);
     assert.equal(systemService.validateSceneActions([{ type: 'bogus' }]).ok, false);
     assert.equal(systemService.validateSceneActions([{ type: 'openUrl', url: 'javascript:alert(1)' }]).ok, false);
+    assert.equal(systemService.validateSceneActions([{ type: 'shortcut', combo: '' }]).ok, false);
+    assert.equal(systemService.validateSceneActions([{ type: 'shortcut', combo: 'ctrl+boguskey' }]).ok, false);
+    assert.equal(systemService.validateSceneActions([{ type: 'shortcut', combo: 'win+shift+ctrl+alt+a' }]).ok, false);
+    assert.equal(systemService.validateSceneActions([{ type: 'shortcut', combo: 'foo+a' }]).ok, false);
     assert.equal(systemService.validateSceneActions([{ type: 'power', command: 'format' }]).ok, false);
     const tooMany = Array.from({ length: 21 }, () => ({ type: 'wait', seconds: 1 }));
     assert.equal(systemService.validateSceneActions(tooMany).ok, false);
