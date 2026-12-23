@@ -1,7 +1,42 @@
-import { useState } from 'react';
-import { Bluetooth, Check, Cloud, Download, Globe, Moon, QrCode, RefreshCw, Shield, Smartphone, Sun, Wifi } from 'lucide-react';
-import { api, getLocalDeviceName, setLocalDeviceName } from '../api';
-import type { ConnectionEndpoint, ThemeId, UnifiedState } from '../types';
+import { useEffect, useState } from 'react';
+import {
+  BatteryCharging,
+  Bluetooth,
+  Check,
+  Cloud,
+  Copy,
+  Download,
+  Globe,
+  KeyRound,
+  Laptop,
+  Moon,
+  Plus,
+  QrCode,
+  RefreshCw,
+  Shield,
+  Smartphone,
+  Sun,
+  Trash2,
+  Wifi,
+} from 'lucide-react';
+import { api, getLocalDeviceName, getStoredToken, setLocalDeviceName } from '../api';
+import {
+  deleteHostProfile,
+  getActiveProfileId,
+  loadHostProfiles,
+  setActiveProfileId,
+  upsertHostProfile,
+} from '../services/profiles';
+import type {
+  ApiKeyItem,
+  BrowserId,
+  ClientRole,
+  ConnectionEndpoint,
+  HostProfile,
+  ThemeId,
+  UnifiedState,
+  WakeDeviceItem,
+} from '../types';
 import { InstallSheet } from './HomeSheets';
 
 export type AppearanceMode = 'dark' | 'light';
@@ -32,6 +67,7 @@ export interface ConnectionSettingsState {
   probing: boolean;
   probeAndSwitch: (notifySwitch?: boolean, includeRelay?: boolean) => Promise<ConnectionEndpoint | null>;
   selectEndpoint: (url: string) => Promise<void>;
+  switchHostProfile?: (url: string, token: string) => Promise<void>;
 }
 
 function TransportIcon({ transport }: { transport: ConnectionEndpoint['transport'] }) {
@@ -71,8 +107,32 @@ export function SettingsView({
   const [thisDeviceName, setThisDeviceName] = useState(getLocalDeviceName());
   const [delaySec, setDelaySec] = useState(state.config.shutdownDelaySec);
   const [instantLock, setInstantLock] = useState(state.config.instantLock);
+  const [preferredBrowser, setPreferredBrowser] = useState<BrowserId>(state.config.preferredBrowser || 'default');
   const [relayUrl, setRelayUrl] = useState(state.config.relayUrl || '');
+  const [batEnabled, setBatEnabled] = useState(Boolean(state.config.batteryAlerts?.enabled));
+  const [batLow, setBatLow] = useState(state.config.batteryAlerts?.lowThreshold ?? 20);
+  const [batHigh, setBatHigh] = useState(state.config.batteryAlerts?.highThreshold ?? 100);
   const [installSheetOpen, setInstallSheetOpen] = useState(false);
+
+  const [apiKeys, setApiKeys] = useState<ApiKeyItem[]>([]);
+  const [newKeyLabel, setNewKeyLabel] = useState('');
+  const [newKeyRole, setNewKeyRole] = useState<ClientRole>('media_only');
+  const [createdKey, setCreatedKey] = useState('');
+
+  const [profiles, setProfiles] = useState<HostProfile[]>(() => loadHostProfiles());
+  const [activeProfId, setActiveProfId] = useState(() => getActiveProfileId());
+  const [profMac, setProfMac] = useState('');
+
+  const [wolName, setWolName] = useState('');
+  const [wolMac, setWolMac] = useState('');
+
+  useEffect(() => {
+    if (!isHost) return;
+    api
+      .listApiKeys()
+      .then((res) => setApiKeys(res.apiKeys || []))
+      .catch(() => {});
+  }, [isHost]);
 
   const saveGeneral = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,6 +144,12 @@ export function SettingsView({
         laptopName,
         shutdownDelaySec: delaySec,
         instantLock,
+        preferredBrowser,
+        batteryAlerts: {
+          enabled: batEnabled,
+          lowThreshold: batLow,
+          highThreshold: batHigh,
+        },
         relayUrl: relayUrl.trim(),
       });
       onRefresh();
@@ -93,9 +159,59 @@ export function SettingsView({
     }
   };
 
+  const handleCreateKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newKeyLabel.trim()) return;
+    try {
+      const res = await api.createApiKey(newKeyLabel.trim(), newKeyRole);
+      setCreatedKey(res.key);
+      setApiKeys((prev) => [...prev, res.apiKey]);
+      setNewKeyLabel('');
+      showToast('API key created — copy it now', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not create API key', 'error');
+    }
+  };
+
+  const saveCurrentAsProfile = () => {
+    const id = `prof-${Date.now()}`;
+    const url = connection.activeEndpoint.url || window.location.origin;
+    const next = upsertHostProfile({
+      id,
+      name: state.config.laptopDevice.name,
+      url,
+      token: getStoredToken(),
+      mac: profMac.trim() || undefined,
+      endpoints: connection.endpoints,
+    });
+    setProfiles(next);
+    setActiveProfileId(id);
+    setActiveProfId(id);
+    setProfMac('');
+    showToast(`Saved profile for ${state.config.laptopDevice.name}`, 'success');
+  };
+
+  const addWakeDevice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!wolName.trim() || !wolMac.trim()) return;
+    const next: WakeDeviceItem[] = [
+      ...(state.config.wakeDevices || []),
+      { id: `wol-${Date.now()}`, name: wolName.trim(), mac: wolMac.trim(), broadcast: '255.255.255.255' },
+    ];
+    try {
+      await api.updateSettings({ wakeDevices: next });
+      setWolName('');
+      setWolMac('');
+      onRefresh();
+      showToast('Added Wake-on-LAN device', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not save device', 'error');
+    }
+  };
+
   return (
     <div className="stack-md">
-      {/* Appearance Toggle (Dark / Light) */}
+      {/* Appearance Toggle */}
       <div className="glass-panel stack-sm">
         <div className="row-between">
           <div>
@@ -104,70 +220,83 @@ export function SettingsView({
               Translucent materials — saved on this device
             </div>
           </div>
-          <span className="tile-badge-pill">
-            {appearance === 'dark' ? 'Dark' : 'Light'}
-          </span>
+          <span className="tile-badge-pill">{appearance === 'dark' ? 'Dark' : 'Light'}</span>
         </div>
         <div className="appearance-toggle" role="group" aria-label="Appearance Mode">
           <button
             type="button"
             className={appearance === 'dark' ? 'active' : ''}
             onClick={() => onAppearanceChange('dark')}
-            aria-pressed={appearance === 'dark'}
           >
-            <Moon size={15} />
+            <Moon size={16} strokeWidth={1.85} />
             Dark
           </button>
           <button
             type="button"
             className={appearance === 'light' ? 'active' : ''}
             onClick={() => onAppearanceChange('light')}
-            aria-pressed={appearance === 'light'}
           >
-            <Sun size={15} />
+            <Sun size={16} strokeWidth={1.85} />
             Light
           </button>
         </div>
       </div>
 
-      {/* Wallpaper Picker */}
+      {/* Wallpaper Themes */}
       <div className="glass-panel stack-sm">
-        <strong style={{ fontSize: 16 }}>Backdrop Tone</strong>
+        <div>
+          <strong style={{ fontSize: 16 }}>Room Ambient Wash</strong>
+          <div className="muted" style={{ marginTop: 2 }}>
+            Subtle tonal background behind Home and Devices
+          </div>
+        </div>
         <div className="theme-grid">
           {THEMES.map((t) => (
             <button
               key={t.id}
+              type="button"
               className={`theme-swatch ${state.config.theme === t.id ? 'active' : ''}`}
+              style={{ background: t.bg, color: t.id === 'morning' ? '#1c1c1e' : '#f5f5f7' }}
               onClick={() => onThemeChange(t.id)}
             >
-              <div className="theme-swatch-preview" style={{ background: t.bg }} />
-              <span className="theme-swatch-label">{t.label}</span>
+              <span>{t.label}</span>
             </button>
           ))}
         </div>
       </div>
 
-      {/* General Settings */}
+      {/* Workspace, Browser, Battery Alerts & Safety */}
       <form className="glass-panel stack-sm" onSubmit={saveGeneral}>
         <strong style={{ fontSize: 16 }}>Workspace &amp; Safety</strong>
 
         <label className="stack-sm" style={{ gap: 5 }}>
-          <span className="muted">Home Title</span>
+          <span className="muted">Home / Room Name</span>
           <input className="input-field" value={homeName} onChange={(e) => setHomeName(e.target.value)} />
         </label>
 
         <label className="stack-sm" style={{ gap: 5 }}>
-          <span className="muted">Laptop Display Name</span>
+          <span className="muted">Primary Laptop Name</span>
           <input className="input-field" value={laptopName} onChange={(e) => setLaptopName(e.target.value)} />
         </label>
 
         <label className="stack-sm" style={{ gap: 5 }}>
           <span className="muted">This Browser&apos;s Device Name</span>
-          <input
+          <input className="input-field" value={thisDeviceName} onChange={(e) => setThisDeviceName(e.target.value)} />
+        </label>
+
+        <label className="stack-sm" style={{ gap: 5 }}>
+          <span className="muted">Preferred Browser for Links</span>
+          <select
             className="input-field"
-            value={thisDeviceName}
-            onChange={(e) => setThisDeviceName(e.target.value)}
-          />
+            value={preferredBrowser}
+            onChange={(e) => setPreferredBrowser(e.target.value as BrowserId)}
+          >
+            <option value="default">Windows Default Browser</option>
+            <option value="brave">Brave Browser</option>
+            <option value="chrome">Google Chrome</option>
+            <option value="edge">Microsoft Edge</option>
+            <option value="firefox">Firefox</option>
+          </select>
         </label>
 
         <label className="stack-sm" style={{ gap: 5 }}>
@@ -183,13 +312,30 @@ export function SettingsView({
         </label>
 
         <label className="row" style={{ cursor: 'pointer', paddingTop: 4 }}>
-          <input
-            type="checkbox"
-            checked={instantLock}
-            onChange={(e) => setInstantLock(e.target.checked)}
-          />
+          <input type="checkbox" checked={instantLock} onChange={(e) => setInstantLock(e.target.checked)} />
           <span style={{ fontSize: 14 }}>Lock laptop immediately without confirmation prompt</span>
         </label>
+
+        {/* Battery Threshold Alerts */}
+        <div className="stack-sm" style={{ paddingTop: 6, borderTop: '1px solid var(--hairline)' }}>
+          <label className="row" style={{ cursor: 'pointer' }}>
+            <input type="checkbox" checked={batEnabled} onChange={(e) => setBatEnabled(e.target.checked)} />
+            <BatteryCharging size={15} />
+            <span style={{ fontSize: 14 }}>Battery threshold alerts</span>
+          </label>
+          {batEnabled && (
+            <div className="row" style={{ gap: 10 }}>
+              <label className="stack-sm" style={{ flex: 1, gap: 4 }}>
+                <span className="muted" style={{ fontSize: 12 }}>Low Alert: {batLow}%</span>
+                <input type="range" min={5} max={50} value={batLow} onChange={(e) => setBatLow(Number(e.target.value))} />
+              </label>
+              <label className="stack-sm" style={{ flex: 1, gap: 4 }}>
+                <span className="muted" style={{ fontSize: 12 }}>High Alert: {batHigh}%</span>
+                <input type="range" min={60} max={100} value={batHigh} onChange={(e) => setBatHigh(Number(e.target.value))} />
+              </label>
+            </div>
+          )}
+        </div>
 
         <label className="stack-sm" style={{ gap: 5 }}>
           <span className="muted">Optional Remote / Cloud Relay URL</span>
@@ -267,10 +413,7 @@ export function SettingsView({
         {connection.blockedLocalEndpoints.length > 0 && (
           <div className="muted" style={{ fontSize: 12, lineHeight: 1.45 }}>
             Browsers block silent HTTP Wi-Fi probes from an HTTPS relay page. Open direct local control directly:{' '}
-            <a
-              href={connection.blockedLocalEndpoints[0].url}
-              style={{ color: 'var(--ink)', textDecoration: 'underline' }}
-            >
+            <a href={connection.blockedLocalEndpoints[0].url} style={{ color: 'var(--ink)', textDecoration: 'underline' }}>
               {connection.blockedLocalEndpoints[0].url}
             </a>
           </div>
@@ -292,18 +435,147 @@ export function SettingsView({
             {connection.probing ? 'Scanning…' : 'Scan & Fallback'}
           </button>
           {connection.manualEndpoint && (
-            <button
-              type="button"
-              className="pill-btn pill-sm"
-              onClick={() => connection.selectEndpoint('')}
-            >
+            <button type="button" className="pill-btn pill-sm" onClick={() => connection.selectEndpoint('')}>
               Reset to Auto
             </button>
           )}
         </div>
       </div>
 
-      {/* App Installation (Home Screen / PWA) */}
+      {/* Multi-PC Profiles & Wake-on-LAN */}
+      <div className="glass-panel stack-sm">
+        <div className="row-between">
+          <div className="row" style={{ gap: 7 }}>
+            <Laptop size={17} />
+            <strong style={{ fontSize: 16 }}>Multi-PC Profiles &amp; Wake-on-LAN</strong>
+          </div>
+        </div>
+        <div className="row" style={{ gap: 8 }}>
+          <input
+            className="input-field"
+            placeholder="MAC address (optional AA:BB:CC:DD:EE:FF)"
+            value={profMac}
+            onChange={(e) => setProfMac(e.target.value)}
+          />
+          <button type="button" className="pill-btn pill-sm" style={{ flexShrink: 0 }} onClick={saveCurrentAsProfile}>
+            <Plus size={14} />
+            Save Host
+          </button>
+        </div>
+        {profiles.length > 0 && (
+          <div className="list-stack">
+            {profiles.map((p) => (
+              <div className="list-row" key={p.id}>
+                <div className="list-row-info">
+                  <div className="list-row-title">{p.name}</div>
+                  <div className="list-row-sub">{p.url}{p.mac ? ` · ${p.mac}` : ''}</div>
+                </div>
+                <div className="row" style={{ gap: 6 }}>
+                  {connection.switchHostProfile && (
+                    <button
+                      type="button"
+                      className={`pill-btn pill-sm ${activeProfId === p.id ? 'primary' : ''}`}
+                      onClick={() => {
+                        setActiveProfileId(p.id);
+                        setActiveProfId(p.id);
+                        connection.switchHostProfile?.(p.url, p.token);
+                      }}
+                    >
+                      {activeProfId === p.id ? 'Current' : 'Switch'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="icon-circle-btn tone-danger"
+                    style={{ width: 32, height: 32 }}
+                    onClick={() => setProfiles(deleteHostProfile(p.id))}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <form className="row" style={{ gap: 8, marginTop: 4 }} onSubmit={addWakeDevice}>
+          <input className="input-field" placeholder="Other PC name" value={wolName} onChange={(e) => setWolName(e.target.value)} />
+          <input className="input-field" placeholder="MAC address" value={wolMac} onChange={(e) => setWolMac(e.target.value)} />
+          <button type="submit" className="pill-btn pill-sm" style={{ flexShrink: 0 }}>Add WoL</button>
+        </form>
+      </div>
+
+      {/* Scoped API Keys for Shortcuts / Tasker */}
+      {isHost && (
+        <div className="glass-panel stack-sm">
+          <div className="row" style={{ gap: 7 }}>
+            <KeyRound size={17} />
+            <strong style={{ fontSize: 16 }}>Shortcuts &amp; Tasker API Keys</strong>
+          </div>
+          <form className="row-wrap" style={{ gap: 8 }} onSubmit={handleCreateKey}>
+            <input
+              className="input-field"
+              style={{ flex: 1, minWidth: 150 }}
+              placeholder="Key label (e.g., iOS Bedtime Shortcut)"
+              value={newKeyLabel}
+              onChange={(e) => setNewKeyLabel(e.target.value)}
+            />
+            <select
+              className="input-field"
+              style={{ width: 'auto' }}
+              value={newKeyRole}
+              onChange={(e) => setNewKeyRole(e.target.value as ClientRole)}
+            >
+              <option value="media_only">Media Only</option>
+              <option value="full">Full Control</option>
+              <option value="admin">Admin</option>
+            </select>
+            <button type="submit" className="pill-btn primary pill-sm">Create</button>
+          </form>
+          {createdKey && (
+            <div className="row-between" style={{ padding: '10px 12px', borderRadius: 12, background: 'rgba(48,209,88,0.12)', border: '1px solid rgba(48,209,88,0.28)' }}>
+              <code style={{ fontSize: 12, wordBreak: 'break-all' }}>{createdKey}</code>
+              <button
+                type="button"
+                className="icon-circle-btn"
+                style={{ width: 32, height: 32, flexShrink: 0 }}
+                onClick={() => {
+                  navigator.clipboard?.writeText(createdKey).catch(() => {});
+                  showToast('API key copied', 'success');
+                }}
+              >
+                <Copy size={13} />
+              </button>
+            </div>
+          )}
+          {apiKeys.length > 0 && (
+            <div className="list-stack">
+              {apiKeys.map((k) => (
+                <div className="list-row" key={k.id}>
+                  <div className="list-row-info">
+                    <div className="list-row-title">{k.label}</div>
+                    <div className="list-row-sub">{k.prefix}… · {k.role}</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="icon-circle-btn tone-danger"
+                    style={{ width: 34, height: 34 }}
+                    onClick={() =>
+                      api.revokeApiKey(k.id).then(() => {
+                        setApiKeys((prev) => prev.filter((x) => x.id !== k.id));
+                        showToast('API key revoked', 'info');
+                      })
+                    }
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* App Installation */}
       <div className="glass-panel stack-sm">
         <div className="row-between">
           <div style={{ minWidth: 0 }}>
@@ -338,19 +610,11 @@ export function SettingsView({
               Install App
             </button>
           ) : pwa.isIos ? (
-            <button
-              type="button"
-              className="pill-btn primary pill-sm"
-              onClick={() => setInstallSheetOpen(true)}
-            >
+            <button type="button" className="pill-btn primary pill-sm" onClick={() => setInstallSheetOpen(true)}>
               Add to Home Screen
             </button>
           ) : (
-            <button
-              type="button"
-              className="pill-btn pill-sm"
-              onClick={() => setInstallSheetOpen(true)}
-            >
+            <button type="button" className="pill-btn pill-sm" onClick={() => setInstallSheetOpen(true)}>
               How to Install
             </button>
           )}
@@ -380,19 +644,15 @@ export function SettingsView({
           1. Keep your phone and laptop on the same Wi-Fi network.<br />
           2. Open <code>{state.config.lanUrl}</code> (or scan the pairing QR code from your laptop).<br />
           3. On iPhone Safari tap <strong>Share → Add to Home Screen</strong>. On Android Chrome tap <strong>Menu → Install app</strong>.<br />
-          4. If your phone cannot reach the laptop, run <code>allow-firewall.ps1</code> as Administrator once to allow port {state.config.port} on Private Wi-Fi.
+          4. If your phone cannot reach the laptop, run <code>allow-firewall.ps1</code> or click <strong>Firewall</strong> in the desktop app top bar.
         </div>
         <div className="row" style={{ fontSize: 12.5, opacity: 0.78, marginTop: 4 }}>
           <Shield size={14} />
-          <span>LAN access is protected by 6-digit pairing PINs and revocable device tokens.</span>
+          <span>LAN access is protected by timing-safe 6-digit PINs, HMAC-hashed tokens, and role permissions.</span>
         </div>
       </div>
 
-      <InstallSheet
-        open={installSheetOpen}
-        isSecure={pwa.isSecure}
-        onClose={() => setInstallSheetOpen(false)}
-      />
+      <InstallSheet open={installSheetOpen} isSecure={pwa.isSecure} onClose={() => setInstallSheetOpen(false)} />
     </div>
   );
 }

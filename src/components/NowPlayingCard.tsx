@@ -8,7 +8,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { api } from '../api';
+import { api, resolveAssetUrl } from '../api';
 import type { MediaState, TelemetryState } from '../types';
 import { AppleSlider } from './AppleSlider';
 import { formatTime, triggerHapticTick } from '../utils/color';
@@ -69,8 +69,8 @@ export function NowPlayingCard({
           aria-label={hasTrack ? `Open controls for ${media.title}` : 'Open media and remote controls'}
         >
           <div className="media-art">
-            {hasTrack && media.artwork ? (
-              <img src={media.artwork} alt="" />
+            {hasTrack && (media.artworkUrl || media.artwork) ? (
+              <img src={resolveAssetUrl(media.artworkUrl || media.artwork)} alt="" />
             ) : (
               <Music size={22} strokeWidth={1.75} />
             )}

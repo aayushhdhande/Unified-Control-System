@@ -6,6 +6,92 @@ import os from 'node:os';
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 
+export const DEFAULT_PROTECTED_PROCESSES = [
+  'explorer',
+  'dwm',
+  'csrss',
+  'wininit',
+  'winlogon',
+  'services',
+  'lsass',
+  'svchost',
+  'smss',
+  'System',
+  'Idle',
+  'Registry',
+  'Memory Compression',
+  'fontdrvhost',
+  'sihost',
+  'taskhostw',
+  'RuntimeBroker',
+  'ShellExperienceHost',
+  'StartMenuExperienceHost',
+  'SearchHost',
+  'SearchApp',
+  'TextInputHost',
+  'Widgets',
+  'WidgetService',
+  'LockApp',
+  'ctfmon',
+  'TabTip',
+  'LogonUI',
+  'conhost',
+  'audiodg',
+  'WmiPrvSE',
+  'spoolsv',
+  'SecurityHealthService',
+  'SecurityHealthSystray',
+  'MsMpEng',
+  'NisSrv',
+  'NVDisplay.Container',
+  'nvcontainer',
+  'NVIDIA Overlay',
+  'NVIDIA Share',
+  'RtkAudUService',
+  'RtkAudUService64',
+  'Nahimic',
+  'NahimicSvc64',
+  'NahimicService',
+  'WinControl',
+  'MediaBridge',
+  'UnifiedControlSystem',
+  'dllhost',
+  'dasHost',
+  'WUDFHost',
+];
+
+export const DEFAULT_KNOWN_TRAY_PROCESSES = [
+  'EpicGamesLauncher',
+  'EpicWebHelper',
+  'UnrealCEFSubProcess',
+  'steam',
+  'steamwebhelper',
+  'Discord',
+  'Spotify',
+  'RiotClientServices',
+  'RiotClientUx',
+  'RiotClientUxRender',
+  'obs64',
+  'obs-ffmpeg-mux',
+  'Battle.net',
+  'EADesktop',
+  'EALaunchHelper',
+  'UbisoftConnect',
+  'upc',
+  'Overwolf',
+  'brave',
+  'chrome',
+  'msedge',
+  'firefox',
+  'vlc',
+  'Telegram',
+  'WhatsApp',
+  'Slack',
+  'Teams',
+  'ms-teams',
+  'Zoom',
+];
+
 export function createDefaultConfig() {
   const hostname = os.hostname() || 'Windows Laptop';
   return {
@@ -13,9 +99,23 @@ export function createDefaultConfig() {
     homeName: 'My Room',
     theme: 'midnight',
     port: Number(process.env.PORT) || 3847,
+    trustProxy: false,
+    tlsCertPath: '',
+    tlsKeyPath: '',
+    webhookAllowlist: [],
+    preferredBrowser: 'default',
     relayUrl: '',
     shutdownDelaySec: 15,
     instantLock: false,
+    protectedProcesses: [...DEFAULT_PROTECTED_PROCESSES],
+    knownTrayProcesses: [...DEFAULT_KNOWN_TRAY_PROCESSES],
+    batteryAlerts: {
+      enabled: false,
+      lowThreshold: 20,
+      highThreshold: 100,
+    },
+    apiKeys: [],
+    wakeDevices: [],
     laptopDevice: {
       id: 'laptop-primary',
       name: hostname,
@@ -71,10 +171,10 @@ export function createDefaultConfig() {
         name: 'Standby Mode',
         icon: 'clock',
         color: '#3a88a8',
-        description: 'Open a fullscreen clock in Brave Browser',
+        description: 'Open a fullscreen clock in your browser',
         actions: [
           {
-            type: 'openBrave',
+            type: 'openUrl',
             url: 'https://time.is/',
             newWindow: true,
             fullscreen: true,
@@ -86,10 +186,10 @@ export function createDefaultConfig() {
         name: 'Music',
         icon: 'music',
         color: '#b85a64',
-        description: 'Open YouTube Music in Brave Browser',
+        description: 'Open YouTube Music in your browser',
         actions: [
           {
-            type: 'openBrave',
+            type: 'openUrl',
             url: 'https://music.youtube.com',
             newWindow: false,
             fullscreen: false,
@@ -120,16 +220,45 @@ class ConfigStore {
       // Preserve existing configured installs without re-showing first-run setup.
       const existingSetupComplete =
         typeof raw.setupComplete === 'boolean' ? raw.setupComplete : true;
+      const pairedClients = Array.isArray(raw.pairedClients)
+        ? raw.pairedClients.map((c) => ({
+            ...c,
+            role: ['admin', 'full', 'media_only'].includes(c?.role) ? c.role : 'full',
+          }))
+        : [];
       this.data = {
         ...defaults,
         ...raw,
         setupComplete: existingSetupComplete,
+        trustProxy: Boolean(raw.trustProxy),
+        tlsCertPath: typeof raw.tlsCertPath === 'string' ? raw.tlsCertPath : '',
+        tlsKeyPath: typeof raw.tlsKeyPath === 'string' ? raw.tlsKeyPath : '',
+        webhookAllowlist: Array.isArray(raw.webhookAllowlist) ? raw.webhookAllowlist : [],
+        preferredBrowser: ['default', 'brave', 'chrome', 'edge', 'firefox'].includes(raw.preferredBrowser)
+          ? raw.preferredBrowser
+          : 'default',
+        protectedProcesses: Array.isArray(raw.protectedProcesses)
+          ? raw.protectedProcesses
+          : defaults.protectedProcesses,
+        knownTrayProcesses: Array.isArray(raw.knownTrayProcesses)
+          ? raw.knownTrayProcesses
+          : defaults.knownTrayProcesses,
+        batteryAlerts: {
+          ...defaults.batteryAlerts,
+          ...(raw.batteryAlerts && typeof raw.batteryAlerts === 'object' ? raw.batteryAlerts : {}),
+        },
+        apiKeys: Array.isArray(raw.apiKeys) ? raw.apiKeys : [],
+        wakeDevices: Array.isArray(raw.wakeDevices) ? raw.wakeDevices : [],
         laptopDevice: { ...defaults.laptopDevice, ...(raw.laptopDevice || {}) },
         companionDevices: Array.isArray(raw.companionDevices) ? raw.companionDevices : defaults.companionDevices,
         customApps: Array.isArray(raw.customApps) ? raw.customApps : defaults.customApps,
         favoriteAppIds: Array.isArray(raw.favoriteAppIds) ? raw.favoriteAppIds : defaults.favoriteAppIds,
-        pairedClients: Array.isArray(raw.pairedClients) ? raw.pairedClients : [],
+        pairedClients,
         scenes: Array.isArray(raw.scenes) ? raw.scenes : defaults.scenes,
+        pairingSecret:
+          typeof raw.pairingSecret === 'string' && raw.pairingSecret.length >= 16
+            ? raw.pairingSecret
+            : defaults.pairingSecret,
       };
     } catch {
       this.data = createDefaultConfig();

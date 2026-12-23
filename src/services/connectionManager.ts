@@ -8,7 +8,7 @@ export const SLOW_RELAY_THRESHOLD_MS = 1200;
 
 export function isLocalhostOrigin(origin = window.location.origin): boolean {
   try {
-    const host = new URL(origin).hostname.toLowerCase();
+    const host = new URL(origin).hostname.toLowerCase().replace(/^\[|\]$/g, '');
     return host === 'localhost' || host === '127.0.0.1' || host === '::1';
   } catch {
     return false;
@@ -17,7 +17,7 @@ export function isLocalhostOrigin(origin = window.location.origin): boolean {
 
 export function inferOriginEndpoint(origin = window.location.origin): ConnectionEndpoint {
   const parsed = new URL(origin);
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   let transport: ConnectionTransport = 'origin';
   let label = 'Direct Connection';
   let priority = 0;

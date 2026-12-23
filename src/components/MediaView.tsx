@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Monitor, Music2, Pause, Play, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react';
-import { api } from '../api';
+import { api, resolveAssetUrl } from '../api';
 import type { UnifiedState } from '../types';
 import { AppleSlider } from './AppleSlider';
 
@@ -50,7 +50,7 @@ export function MediaView({
         </div>
 
         <div className="album-art large">
-          {media.artwork ? <img src={media.artwork} alt="" /> : <Music2 size={72} />}
+          {media.artworkUrl || media.artwork ? <img src={resolveAssetUrl(media.artworkUrl || media.artwork)} alt="" /> : <Music2 size={72} />}
         </div>
 
         <div>

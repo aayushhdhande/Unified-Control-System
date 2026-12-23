@@ -1,4 +1,5 @@
 import http from 'node:http';
+import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -10,10 +11,32 @@ import { winControl } from './audio.js';
 import { mediaService } from './media.js';
 import { appsService } from './apps.js';
 import { systemService } from './system.js';
+import { sanitizeUploadFilename, validateSafeWebhookUrl } from './security.js';
 
 const app = express();
-const server = http.createServer(app);
+const initialCfg = configStore.get();
+let usingTls = false;
+
+function createServerInstance() {
+  const certPath = String(initialCfg.tlsCertPath || '').trim();
+  const keyPath = String(initialCfg.tlsKeyPath || '').trim();
+  if (certPath && keyPath && fs.existsSync(certPath) && fs.existsSync(keyPath)) {
+    try {
+      const cert = fs.readFileSync(certPath);
+      const key = fs.readFileSync(keyPath);
+      usingTls = true;
+      return https.createServer({ cert, key }, app);
+    } catch (err) {
+      console.warn('[TLS] Failed to load certificate/key, falling back to HTTP:', err.message);
+    }
+  }
+  return http.createServer(app);
+}
+
+const server = createServerInstance();
 const wss = new WebSocketServer({ noServer: true });
+const UPLOAD_DIR = path.join(os.homedir(), 'Downloads', 'UnifiedControlSystem');
+const MAX_UPLOAD_BYTES = 250 * 1024 * 1024; // 250 MB
 
 app.use(express.json({ limit: '1mb' }));
 
@@ -42,16 +65,18 @@ function isTrustedCorsOrigin(origin) {
   return false;
 }
 
-// Never cache API responses & allow safe LAN/relay CORS failover probes
+// Never cache API responses (except immutable artwork) & allow safe LAN/relay CORS failover probes
 app.use('/api', (req, res, next) => {
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-  res.setHeader('Pragma', 'no-cache');
+  if (!req.path.startsWith('/devices/laptop/media/artwork/')) {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+  }
   const origin = req.headers.origin;
   if (origin && (req.path === '/ping' || isTrustedCorsOrigin(origin))) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-UCS-Token');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-UCS-Token, X-File-Name');
     res.setHeader('Access-Control-Max-Age', '600');
   }
   if (req.method === 'OPTIONS') {
@@ -66,15 +91,34 @@ app.get('/api/ping', (_req, res) => {
     ok: true,
     hostname: os.hostname() || 'Windows Laptop',
     port: configStore.get().port,
+    tls: usingTls,
     ts: Date.now(),
   });
 });
 
+// Content-addressed album artwork endpoint (serves immutable binary bytes instead of WS base64 blobs)
+app.get('/api/devices/laptop/media/artwork/:hash', async (req, res) => {
+  const art = await mediaService.getArtwork(req.params.hash);
+  if (!art) return res.status(404).end();
+  res.setHeader('Content-Type', art.mime || 'image/jpeg');
+  res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+  res.end(art.buffer);
+});
+
 // Track live connected WebSocket clients (phones, tablets, laptop browser)
-const liveSockets = new Map(); // ws -> { clientId, deviceName, deviceType, isHost, battery, connectedAt }
+const liveSockets = new Map(); // ws -> { clientId, deviceName, deviceType, isHost, role, battery, connectedAt, isAlive }
+let lastBatteryAlertState = null;
 
 function getPublicConfig() {
   const cfg = configStore.get();
+  const proto = usingTls ? 'https' : 'http';
+  const rawLan = systemService.getPrimaryLanUrl(cfg.port);
+  const lanUrl = usingTls ? rawLan.replace(/^http:/, 'https:') : rawLan;
+  const endpoints = systemService.getConnectionEndpoints(cfg.port, cfg.relayUrl).map((ep) =>
+    usingTls && ep.transport !== 'relay'
+      ? { ...ep, url: ep.url.replace(/^http:/, 'https:') }
+      : ep
+  );
   return {
     setupComplete: Boolean(cfg.setupComplete),
     detectedHostname: os.hostname() || 'Windows Laptop',
@@ -82,14 +126,21 @@ function getPublicConfig() {
     theme: cfg.theme,
     shutdownDelaySec: cfg.shutdownDelaySec,
     instantLock: cfg.instantLock,
+    trustProxy: Boolean(cfg.trustProxy),
+    tlsEnabled: usingTls,
+    preferredBrowser: cfg.preferredBrowser || 'default',
+    protectedProcesses: cfg.protectedProcesses || [],
+    knownTrayProcesses: cfg.knownTrayProcesses || [],
+    batteryAlerts: cfg.batteryAlerts || { enabled: false, lowThreshold: 20, highThreshold: 100 },
+    wakeDevices: cfg.wakeDevices || [],
     laptopDevice: cfg.laptopDevice,
     companionDevices: cfg.companionDevices,
     favoriteAppIds: cfg.favoriteAppIds,
     scenes: cfg.scenes,
-    lanUrl: systemService.getPrimaryLanUrl(cfg.port),
+    lanUrl,
     lanAddresses: systemService.getLanAddresses(),
     relayUrl: cfg.relayUrl || '',
-    endpoints: systemService.getConnectionEndpoints(cfg.port, cfg.relayUrl),
+    endpoints,
     port: cfg.port,
   };
 }
@@ -97,12 +148,14 @@ function getPublicConfig() {
 function getPresenceList() {
   const byId = new Map();
   for (const meta of liveSockets.values()) {
+    if (!meta.authenticated) continue;
     const id = meta.clientId || (meta.isHost ? 'host-browser' : 'guest');
     byId.set(id, {
       id,
       name: meta.deviceName || (meta.isHost ? 'Laptop Browser' : 'Paired Device'),
       type: meta.deviceType || (meta.isHost ? 'laptop' : 'phone'),
       isHost: meta.isHost,
+      role: meta.role || 'full',
       battery: meta.battery || null,
       connectedAt: meta.connectedAt,
       online: true,
@@ -111,11 +164,49 @@ function getPresenceList() {
   return Array.from(byId.values());
 }
 
+function maybeSendBatteryAlert(telemetry) {
+  const alertsCfg = configStore.get().batteryAlerts;
+  if (!alertsCfg?.enabled || !telemetry?.battery?.hasBattery || telemetry.battery.percent === null) return;
+  const pct = telemetry.battery.percent;
+  const charging = Boolean(telemetry.battery.charging);
+  const low = Math.max(5, Math.min(50, Number(alertsCfg.lowThreshold) || 20));
+  const high = Math.max(60, Math.min(100, Number(alertsCfg.highThreshold) || 100));
+
+  let state = 'normal';
+  let text = '';
+  if (!charging && pct <= low) {
+    state = 'low';
+    text = `Laptop battery is low (${pct}%). Plug in soon.`;
+  } else if (charging && pct >= high) {
+    state = 'high';
+    text = `Laptop battery reached ${pct}%.`;
+  }
+
+  if (state !== 'normal' && state !== lastBatteryAlertState) {
+    lastBatteryAlertState = state;
+    broadcast({
+      type: 'alert',
+      payload: {
+        id: `bat-${Date.now()}`,
+        kind: 'battery',
+        level: state === 'low' ? 'warn' : 'info',
+        title: state === 'low' ? 'Low Battery' : 'Battery Charged',
+        text,
+        percent: pct,
+        timestamp: Date.now(),
+      },
+    });
+  } else if (state === 'normal') {
+    lastBatteryAlertState = null;
+  }
+}
+
 async function buildFullState(includeArt = false) {
   const [telemetry, media] = await Promise.all([
     systemService.getTelemetry(),
     mediaService.getSnapshot(includeArt),
   ]);
+  maybeSendBatteryAlert(telemetry);
   return {
     config: getPublicConfig(),
     telemetry,
@@ -128,8 +219,8 @@ async function buildFullState(includeArt = false) {
 
 function broadcast(event) {
   const payload = JSON.stringify(event);
-  for (const ws of liveSockets.keys()) {
-    if (ws.readyState === 1) {
+  for (const [ws, meta] of liveSockets.entries()) {
+    if (meta.authenticated && ws.readyState === 1) {
       ws.send(payload);
     }
   }
@@ -148,6 +239,7 @@ app.get('/api/session', (req, res) => {
   res.json({
     authenticated: auth.ok,
     isHost: auth.isHost,
+    role: auth.role || null,
     client: auth.client ? authManager.sanitizeClient(auth.client) : null,
     setupComplete: Boolean(cfg.setupComplete),
     detectedHostname: os.hostname() || 'Windows Laptop',
@@ -158,7 +250,7 @@ app.get('/api/session', (req, res) => {
 });
 
 app.post('/api/pair', (req, res) => {
-  const ip = req.socket?.remoteAddress || 'unknown';
+  const ip = authManager.getClientIp(req);
   const result = authManager.pairWithPinOrToken({
     pin: req.body?.pin,
     pairToken: req.body?.pairToken,
@@ -174,13 +266,17 @@ app.post('/api/pair', (req, res) => {
   return res.json(result);
 });
 
-// Require auth for all other API routes and forbid caching of live state/control calls
+// Require auth + enforce role permissions on all remaining API routes
 function requireAuth(req, res, next) {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   res.setHeader('Pragma', 'no-cache');
   const auth = authManager.verifyAuth(req);
   if (!auth.ok) {
     return res.status(401).json({ ok: false, error: 'Pairing required. Enter the 6-digit PIN from your laptop.' });
+  }
+  const access = authManager.canAccessRoute(auth, req.method, req.path, req.body);
+  if (!access.allowed) {
+    return res.status(access.status || 403).json({ ok: false, error: access.error || 'Forbidden.' });
   }
   req.auth = auth;
   next();
@@ -199,6 +295,7 @@ app.get('/api/endpoints', (_req, res) => {
     ok: true,
     hostname: os.hostname() || 'Windows Laptop',
     port: cfg.port,
+    tls: usingTls,
     relayUrl: cfg.relayUrl || '',
     endpoints: systemService.getConnectionEndpoints(cfg.port, cfg.relayUrl),
   });
@@ -209,7 +306,8 @@ app.get('/api/pairing', async (req, res) => {
   if (!req.auth.isHost) {
     return res.status(403).json({ ok: false, error: 'Open this app directly on your laptop to view the pairing QR code and PIN.' });
   }
-  const lanUrl = systemService.getPrimaryLanUrl(configStore.get().port);
+  const rawLan = systemService.getPrimaryLanUrl(configStore.get().port);
+  const lanUrl = usingTls ? rawLan.replace(/^http:/, 'https:') : rawLan;
   const bundle = await authManager.getPairingBundle(lanUrl);
   res.json({ ok: true, ...bundle });
 });
@@ -219,13 +317,26 @@ app.post('/api/pairing/rotate', async (req, res) => {
     return res.status(403).json({ ok: false, error: 'Only the host laptop can rotate the pairing code.' });
   }
   authManager.rotatePairingCode();
-  const lanUrl = systemService.getPrimaryLanUrl(configStore.get().port);
+  const rawLan = systemService.getPrimaryLanUrl(configStore.get().port);
+  const lanUrl = usingTls ? rawLan.replace(/^http:/, 'https:') : rawLan;
   const bundle = await authManager.getPairingBundle(lanUrl);
   res.json({ ok: true, ...bundle });
 });
 
 app.get('/api/clients', (_req, res) => {
   res.json({ ok: true, clients: authManager.listClients(), presence: getPresenceList() });
+});
+
+app.patch('/api/clients/:id/role', (req, res) => {
+  const result = authManager.setClientRole(req.params.id, req.body?.role);
+  if (!result.ok) {
+    return res.status(result.status || 400).json(result);
+  }
+  for (const meta of liveSockets.values()) {
+    if (meta.clientId === req.params.id) meta.role = result.client.role;
+  }
+  broadcastState(false);
+  res.json(result);
 });
 
 app.delete('/api/clients/:id', (req, res) => {
@@ -242,6 +353,21 @@ app.delete('/api/clients/:id', (req, res) => {
   }
   broadcastState(false);
   res.json({ ok: true });
+});
+
+// Scoped API keys (for iOS Shortcuts / Android Tasker)
+app.get('/api/apikeys', (_req, res) => {
+  res.json({ ok: true, apiKeys: authManager.listApiKeys() });
+});
+
+app.post('/api/apikeys', (req, res) => {
+  const result = authManager.createApiKey({ label: req.body?.label, role: req.body?.role });
+  res.status(201).json(result);
+});
+
+app.delete('/api/apikeys/:id', (req, res) => {
+  const removed = authManager.revokeApiKey(req.params.id);
+  res.status(removed ? 200 : 404).json({ ok: removed });
 });
 
 // First-time onboarding setup (runs once on fresh installs)
@@ -307,10 +433,12 @@ app.post('/api/setup', (req, res) => {
   res.json({ ok: true, config: getPublicConfig() });
 });
 
-// Config updates (home name, theme, shutdown delay, companion devices)
+// Config updates
 app.patch('/api/settings', (req, res) => {
   const cfg = configStore.get();
   const patch = {};
+  let syncWinControl = false;
+
   if (typeof req.body?.homeName === 'string' && req.body.homeName.trim()) {
     patch.homeName = req.body.homeName.trim().slice(0, 48);
   }
@@ -323,8 +451,53 @@ app.patch('/api/settings', (req, res) => {
   if (typeof req.body?.instantLock === 'boolean') {
     patch.instantLock = req.body.instantLock;
   }
+  if (typeof req.body?.trustProxy === 'boolean') {
+    patch.trustProxy = req.body.trustProxy;
+  }
+  if (['default', 'brave', 'chrome', 'edge', 'firefox'].includes(req.body?.preferredBrowser)) {
+    patch.preferredBrowser = req.body.preferredBrowser;
+  }
   if (typeof req.body?.laptopName === 'string' && req.body.laptopName.trim()) {
     patch.laptopDevice = { ...cfg.laptopDevice, name: req.body.laptopName.trim().slice(0, 48) };
+  }
+  if (Array.isArray(req.body?.protectedProcesses)) {
+    patch.protectedProcesses = req.body.protectedProcesses
+      .map((s) => String(s || '').trim())
+      .filter(Boolean)
+      .slice(0, 120);
+    syncWinControl = true;
+  }
+  if (Array.isArray(req.body?.knownTrayProcesses)) {
+    patch.knownTrayProcesses = req.body.knownTrayProcesses
+      .map((s) => String(s || '').trim())
+      .filter(Boolean)
+      .slice(0, 120);
+    syncWinControl = true;
+  }
+  if (Array.isArray(req.body?.webhookAllowlist)) {
+    patch.webhookAllowlist = req.body.webhookAllowlist
+      .map((s) => String(s || '').trim())
+      .filter(Boolean)
+      .slice(0, 40);
+  }
+  if (req.body?.batteryAlerts && typeof req.body.batteryAlerts === 'object') {
+    const b = req.body.batteryAlerts;
+    patch.batteryAlerts = {
+      enabled: Boolean(b.enabled),
+      lowThreshold: Math.max(5, Math.min(50, Math.round(Number(b.lowThreshold) || 20))),
+      highThreshold: Math.max(60, Math.min(100, Math.round(Number(b.highThreshold) || 100))),
+    };
+  }
+  if (Array.isArray(req.body?.wakeDevices)) {
+    patch.wakeDevices = req.body.wakeDevices
+      .filter((d) => d && typeof d.name === 'string' && typeof d.mac === 'string')
+      .map((d) => ({
+        id: String(d.id || `wol-${Date.now()}`),
+        name: String(d.name).trim().slice(0, 40),
+        mac: String(d.mac).trim().slice(0, 24),
+        broadcast: String(d.broadcast || '255.255.255.255').trim().slice(0, 32),
+      }))
+      .slice(0, 16);
   }
   if (typeof req.body?.relayUrl === 'string') {
     const trimmed = req.body.relayUrl.trim();
@@ -342,8 +515,10 @@ app.patch('/api/settings', (req, res) => {
       }
     }
   }
+
   if (Object.keys(patch).length > 0) {
     configStore.patch(patch);
+    if (syncWinControl) winControl.syncConfig().catch(() => {});
     broadcastState(false);
   }
   res.json({ ok: true, config: getPublicConfig() });
@@ -362,7 +537,7 @@ app.post('/api/devices/laptop/media/:action', async (req, res) => {
   res.json(result);
 });
 
-// Audio & brightness
+// Audio, per-app volume mixer & output switching
 app.post('/api/devices/laptop/volume', async (req, res) => {
   const result = await winControl.setVolume(req.body?.level);
   broadcastState(false);
@@ -375,13 +550,39 @@ app.post('/api/devices/laptop/mute', async (req, res) => {
   res.json(result);
 });
 
+app.get('/api/devices/laptop/audio/sessions', async (_req, res) => {
+  const result = await winControl.getAudioSessions();
+  res.json(result);
+});
+
+app.post('/api/devices/laptop/audio/sessions/volume', async (req, res) => {
+  const result = await winControl.setSessionVolume(req.body?.pid, req.body?.level);
+  res.status(result?.ok ? 200 : 400).json(result);
+});
+
+app.post('/api/devices/laptop/audio/sessions/mute', async (req, res) => {
+  const result = await winControl.setSessionMute(req.body?.pid, req.body?.mode ?? 'toggle');
+  res.status(result?.ok ? 200 : 400).json(result);
+});
+
+app.get('/api/devices/laptop/audio/outputs', async (_req, res) => {
+  const result = await winControl.getAudioOutputs();
+  res.json(result);
+});
+
+app.post('/api/devices/laptop/audio/output', async (req, res) => {
+  const result = await winControl.setAudioOutput(req.body?.deviceId);
+  broadcastState(false);
+  res.status(result?.ok ? 200 : 400).json(result);
+});
+
 app.post('/api/devices/laptop/brightness', async (req, res) => {
   const result = await winControl.setBrightness(req.body?.level);
   broadcastState(false);
   res.json(result);
 });
 
-// Power controls
+// Power controls & Sleep Timer
 app.post('/api/devices/laptop/power/:action', async (req, res) => {
   const result = await systemService.executePower(req.params.action, {
     delaySec: req.body?.delaySec,
@@ -390,9 +591,181 @@ app.post('/api/devices/laptop/power/:action', async (req, res) => {
   res.status(result.ok ? 200 : 400).json(result);
 });
 
-// Open URL on laptop (always in Brave Browser)
+app.post('/api/devices/laptop/timer', (req, res) => {
+  const result = systemService.startSleepTimer(req.body?.minutes, req.body?.action, (firedAction) => {
+    broadcast({
+      type: 'alert',
+      payload: {
+        id: `timer-${Date.now()}`,
+        kind: 'timer',
+        level: 'info',
+        title: 'Sleep Timer Completed',
+        text: `Executed scheduled action: ${firedAction}`,
+        timestamp: Date.now(),
+      },
+    });
+    broadcastState(false);
+  });
+  if (result.ok) broadcastState(false);
+  res.status(result.ok ? 200 : 400).json(result);
+});
+
+app.delete('/api/devices/laptop/timer', (_req, res) => {
+  const result = systemService.cancelSleepTimer();
+  broadcastState(false);
+  res.json(result);
+});
+
+// Two-way native clipboard sync
+app.get('/api/devices/laptop/clipboard', async (_req, res) => {
+  const result = await winControl.getClipboard();
+  res.status(result?.ok ? 200 : 500).json(result);
+});
+
+app.post('/api/devices/laptop/clipboard', async (req, res) => {
+  const result = await winControl.setClipboard(req.body?.text ?? '');
+  res.status(result?.ok ? 200 : 500).json(result);
+});
+
+// Quick File Drop (streamed directly to disk with size cap & filename sanitization)
+app.post('/api/devices/laptop/files/upload', (req, res) => {
+  const rawName = req.headers['x-file-name'] || req.query.name || `upload-${Date.now()}.bin`;
+  const safeName = sanitizeUploadFilename(decodeURIComponent(String(rawName)));
+  try {
+    fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: `Cannot access upload folder: ${err.message}` });
+  }
+
+  let targetPath = path.join(UPLOAD_DIR, safeName);
+  if (fs.existsSync(targetPath)) {
+    const ext = path.extname(safeName);
+    const stem = path.basename(safeName, ext);
+    targetPath = path.join(UPLOAD_DIR, `${stem}-${Date.now()}${ext}`);
+  }
+
+  const out = fs.createWriteStream(targetPath);
+  let bytes = 0;
+  let aborted = false;
+
+  const cleanup = () => {
+    out.destroy();
+    try { if (fs.existsSync(targetPath)) fs.unlinkSync(targetPath); } catch { /* ignore */ }
+  };
+
+  req.on('data', (chunk) => {
+    if (aborted) return;
+    bytes += chunk.length;
+    if (bytes > MAX_UPLOAD_BYTES) {
+      aborted = true;
+      cleanup();
+      if (!res.headersSent) {
+        res.status(413).json({ ok: false, error: 'File exceeds 250 MB upload limit.' });
+      }
+      req.destroy();
+    }
+  });
+
+  req.on('aborted', () => {
+    if (!aborted) {
+      aborted = true;
+      cleanup();
+    }
+  });
+
+  out.on('error', (err) => {
+    if (!aborted) {
+      aborted = true;
+      cleanup();
+      if (!res.headersSent) res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  out.on('finish', () => {
+    if (aborted) return;
+    res.status(201).json({
+      ok: true,
+      filename: path.basename(targetPath),
+      bytes,
+      folder: UPLOAD_DIR,
+    });
+  });
+
+  req.pipe(out);
+});
+
+app.get('/api/devices/laptop/files', (_req, res) => {
+  try {
+    if (!fs.existsSync(UPLOAD_DIR)) return res.json({ ok: true, folder: UPLOAD_DIR, files: [] });
+    const entries = fs.readdirSync(UPLOAD_DIR, { withFileTypes: true })
+      .filter((d) => d.isFile())
+      .map((d) => {
+        const stat = fs.statSync(path.join(UPLOAD_DIR, d.name));
+        return { name: d.name, size: stat.size, modifiedAt: stat.mtime.toISOString() };
+      })
+      .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt))
+      .slice(0, 30);
+    res.json({ ok: true, folder: UPLOAD_DIR, files: entries });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message, files: [] });
+  }
+});
+
+app.get('/api/devices/laptop/files/:name', (req, res) => {
+  const safe = path.basename(String(req.params.name || ''));
+  if (!safe || safe === '.' || safe === '..') return res.status(400).end();
+  const full = path.join(UPLOAD_DIR, safe);
+  if (!fs.existsSync(full)) return res.status(404).end();
+  res.download(full, safe);
+});
+
+// On-demand Screen Peek JPEG capture
+app.get('/api/devices/laptop/screenshot', async (req, res) => {
+  const w = Number(req.query.w) || 960;
+  const q = Number(req.query.q) || 60;
+  const result = await winControl.captureScreenshot(w, q);
+  if (!result?.ok || !result.data) {
+    return res.status(500).json({ ok: false, error: result?.error || 'Screenshot unavailable.' });
+  }
+  const buf = Buffer.from(result.data, 'base64');
+  res.setHeader('Content-Type', result.mime || 'image/jpeg');
+  res.setHeader('X-Screen-Width', String(result.width || 0));
+  res.setHeader('X-Screen-Height', String(result.height || 0));
+  res.end(buf);
+});
+
+// Opt-in live System Telemetry & Process Manager Lite
+app.get('/api/devices/laptop/sysinfo', async (_req, res) => {
+  const result = await winControl.getSysInfo();
+  res.status(result?.ok ? 200 : 500).json(result);
+});
+
+app.get('/api/devices/laptop/processes', async (_req, res) => {
+  const result = await winControl.listProcesses();
+  res.status(result?.ok ? 200 : 500).json(result);
+});
+
+app.post('/api/devices/laptop/processes/:pid/kill', async (req, res) => {
+  const result = await winControl.killPid(req.params.pid);
+  res.status(result?.ok ? 200 : 400).json(result);
+});
+
+// Keyboard macro endpoint (e.g., presentation keys, Win+Shift+S, Alt+F4)
+app.post('/api/devices/laptop/macro', async (req, res) => {
+  const result = await winControl.sendMacro(req.body?.combo);
+  res.status(result?.ok ? 200 : 400).json(result);
+});
+
+// Wake-on-LAN UDP magic packet
+app.post('/api/wol', async (req, res) => {
+  const result = await systemService.sendWakeOnLan(req.body?.mac, req.body?.broadcast || '255.255.255.255');
+  res.status(result?.ok ? 200 : 400).json(result);
+});
+
+// Open URL on laptop (uses preferred browser with automatic fallback to Windows default)
 app.post('/api/devices/laptop/open-url', (req, res) => {
-  const result = appsService.openInBrave(req.body?.url, {
+  const result = appsService.openUrl(req.body?.url, {
+    browser: req.body?.browser,
     newWindow: Boolean(req.body?.newWindow),
     fullscreen: Boolean(req.body?.fullscreen),
   });
@@ -513,8 +886,8 @@ app.post('/api/scenes/:id/run', async (req, res) => {
   res.status(result.ok ? 200 : 404).json(result);
 });
 
-// Companion devices (iPhone, iPad, Android Phone) + optional webhook bridge
-app.patch('/api/companions/:id', (req, res) => {
+// Companion devices (iPhone, iPad, Android Phone) + SSRF-hardened webhook bridge
+app.patch('/api/companions/:id', async (req, res) => {
   const cfg = configStore.get();
   const device = cfg.companionDevices.find((d) => d.id === req.params.id);
   if (!device) return res.status(404).json({ ok: false, error: 'Companion device not found.' });
@@ -526,20 +899,11 @@ app.patch('/api/companions/:id', (req, res) => {
     device.room = req.body.room.trim().slice(0, 36);
   }
   if (typeof req.body?.webhookUrl === 'string') {
-    const trimmed = req.body.webhookUrl.trim();
-    if (!trimmed) {
-      device.webhookUrl = '';
-    } else {
-      try {
-        const parsed = new URL(trimmed);
-        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-          return res.status(400).json({ ok: false, error: 'Webhook URL must use http:// or https://' });
-        }
-        device.webhookUrl = parsed.toString();
-      } catch {
-        return res.status(400).json({ ok: false, error: 'Enter a valid webhook URL.' });
-      }
+    const check = await validateSafeWebhookUrl(req.body.webhookUrl, cfg.webhookAllowlist);
+    if (!check.ok) {
+      return res.status(400).json({ ok: false, error: check.error });
     }
+    device.webhookUrl = check.url;
   }
   configStore.save();
   broadcastState(false);
@@ -553,10 +917,16 @@ app.post('/api/companions/:id/webhook', async (req, res) => {
   if (!device.webhookUrl) {
     return res.status(400).json({ ok: false, error: `No ${device.webhookLabel || 'webhook'} URL configured yet.` });
   }
+  // Re-validate DNS right before fetch to defend against DNS rebinding / SSRF
+  const check = await validateSafeWebhookUrl(device.webhookUrl, cfg.webhookAllowlist);
+  if (!check.ok) {
+    return res.status(403).json({ ok: false, error: check.error });
+  }
   try {
-    const response = await fetch(device.webhookUrl, {
+    const response = await fetch(check.url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      redirect: 'error',
       body: JSON.stringify({
         source: 'unified-control-system',
         device: device.name,
@@ -635,46 +1005,108 @@ if (fs.existsSync(DIST_DIR)) {
   });
 }
 
-// WebSocket upgrade with auth verification
+function extractProtocolToken(req) {
+  const header = req.headers['sec-websocket-protocol'];
+  if (!header) return '';
+  const list = String(header).split(',').map((s) => s.trim());
+  for (const item of list) {
+    if (item.startsWith('ucs-auth.')) return item.slice('ucs-auth.'.length);
+  }
+  return '';
+}
+
+// WebSocket upgrade — NO query-string tokens accepted!
+// Authenticates via Sec-WebSocket-Protocol (ucs-auth.<token>), loopback host, or first-frame { type: 'auth' } handshake.
 server.on('upgrade', (req, socket, head) => {
   const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   if (reqUrl.pathname !== '/ws') {
     socket.destroy();
     return;
   }
-  const token = reqUrl.searchParams.get('token') || '';
-  const auth = authManager.verifyTokenString(token, req.socket?.remoteAddress || '');
-  if (!auth.ok) {
-    socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-    socket.destroy();
-    return;
-  }
+  const protoToken = extractProtocolToken(req);
+  const initialAuth = authManager.verifyTokenString(protoToken, req.socket?.remoteAddress || '', req.headers);
   wss.handleUpgrade(req, socket, head, (ws) => {
-    wss.emit('connection', ws, req, auth, reqUrl);
+    wss.emit('connection', ws, req, initialAuth);
   });
 });
 
-wss.on('connection', (ws, _req, auth, reqUrl) => {
+wss.on('connection', (ws, req, initialAuth) => {
   const meta = {
-    clientId: auth.client?.id || (auth.isHost ? 'host-browser' : reqUrl.searchParams.get('deviceId') || 'device'),
-    deviceName: reqUrl.searchParams.get('name') || auth.client?.name || (auth.isHost ? 'Laptop Console' : 'Device'),
-    deviceType: reqUrl.searchParams.get('type') || auth.client?.type || (auth.isHost ? 'laptop' : 'phone'),
-    isHost: auth.isHost,
+    authenticated: Boolean(initialAuth?.ok),
+    clientId: initialAuth?.client?.id || (initialAuth?.isHost ? 'host-browser' : 'pending'),
+    deviceName: initialAuth?.client?.name || (initialAuth?.isHost ? 'Laptop Console' : 'Device'),
+    deviceType: initialAuth?.client?.type || (initialAuth?.isHost ? 'laptop' : 'phone'),
+    isHost: Boolean(initialAuth?.isHost),
+    role: initialAuth?.role || null,
     battery: null,
     connectedAt: new Date().toISOString(),
+    isAlive: true,
   };
   liveSockets.set(ws, meta);
 
-  buildFullState(true).then((state) => {
-    if (ws.readyState === 1) {
-      ws.send(JSON.stringify({ type: 'state', payload: state }));
+  let authTimer = null;
+  const finishAuth = () => {
+    if (authTimer) {
+      clearTimeout(authTimer);
+      authTimer = null;
     }
+    buildFullState(true).then((state) => {
+      if (ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: 'state', payload: state }));
+      }
+    });
+    broadcastState(false);
+  };
+
+  if (meta.authenticated) {
+    finishAuth();
+  } else {
+    // Disconnect unauthenticated WebSocket peers after 5 seconds
+    authTimer = setTimeout(() => {
+      if (!meta.authenticated && ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: 'revoked', error: 'Authentication timeout' }));
+        ws.close(4001, 'Auth timeout');
+      }
+    }, 5000);
+  }
+
+  ws.on('pong', () => {
+    meta.isAlive = true;
   });
-  broadcastState(false);
 
   ws.on('message', (raw) => {
     try {
       const msg = JSON.parse(String(raw));
+      if (!meta.authenticated) {
+        if (msg.type === 'auth') {
+          const check = authManager.verifyTokenString(
+            String(msg.token || ''),
+            req.socket?.remoteAddress || '',
+            req.headers
+          );
+          if (!check.ok) {
+            ws.send(JSON.stringify({ type: 'revoked', error: 'Invalid token' }));
+            ws.close(4003, 'Unauthorized');
+            return;
+          }
+          meta.authenticated = true;
+          meta.isHost = check.isHost;
+          meta.role = check.role;
+          meta.clientId = check.client?.id || (check.isHost ? 'host-browser' : String(msg.deviceId || 'device').slice(0, 64));
+          meta.deviceName = String(msg.name || check.client?.name || (check.isHost ? 'Laptop Console' : 'Device')).trim().slice(0, 48);
+          meta.deviceType = String(msg.deviceType || check.client?.type || (check.isHost ? 'laptop' : 'phone')).slice(0, 24);
+          if (msg.battery && typeof msg.battery === 'object') {
+            meta.battery = {
+              percent: Number.isFinite(Number(msg.battery.percent)) ? Math.round(Number(msg.battery.percent)) : null,
+              charging: Boolean(msg.battery.charging),
+            };
+          }
+          ws.send(JSON.stringify({ type: 'auth_ok', role: meta.role, isHost: meta.isHost }));
+          finishAuth();
+        }
+        return;
+      }
+
       if (msg.type === 'presence') {
         if (typeof msg.name === 'string' && msg.name.trim()) meta.deviceName = msg.name.trim().slice(0, 48);
         if (typeof msg.deviceType === 'string') meta.deviceType = msg.deviceType;
@@ -686,6 +1118,7 @@ wss.on('connection', (ws, _req, auth, reqUrl) => {
         }
         broadcastState(false);
       } else if (msg.type === 'mouse') {
+        if (!meta.isHost && meta.role === 'media_only') return;
         const action = String(msg.action || '');
         if (action === 'move') {
           winControl.mouseMove(msg.dx, msg.dy);
@@ -693,13 +1126,20 @@ wss.on('connection', (ws, _req, auth, reqUrl) => {
           winControl.mouseButton(action, msg.button);
         } else if (action === 'scroll') {
           winControl.mouseScroll(msg.dy);
+        } else if (action === 'hscroll') {
+          winControl.mouseHScroll(msg.dx);
+        } else if (action === 'zoom') {
+          winControl.mouseZoom(msg.delta);
         }
       } else if (msg.type === 'keyboard') {
+        if (!meta.isHost && meta.role === 'media_only') return;
         const action = String(msg.action || '');
         if (action === 'text') {
           winControl.typeText(msg.text);
         } else if (action === 'key') {
           winControl.sendSpecialKey(msg.key);
+        } else if (action === 'macro') {
+          winControl.sendMacro(msg.combo);
         }
       }
     } catch {
@@ -708,15 +1148,39 @@ wss.on('connection', (ws, _req, auth, reqUrl) => {
   });
 
   ws.on('close', () => {
+    if (authTimer) clearTimeout(authTimer);
     liveSockets.delete(ws);
-    broadcastState(false);
+    if (meta.authenticated) broadcastState(false);
   });
 });
 
-// Periodically push live telemetry & media state only while clients are connected
+// Server-side WebSocket ping/pong dead-peer heartbeat (every 20s)
+const heartbeatInterval = setInterval(() => {
+  for (const [ws, meta] of liveSockets.entries()) {
+    if (!meta.isAlive) {
+      liveSockets.delete(ws);
+      ws.terminate();
+      continue;
+    }
+    meta.isAlive = false;
+    try {
+      ws.ping();
+    } catch {
+      liveSockets.delete(ws);
+      ws.terminate();
+    }
+  }
+}, 20_000);
+if (heartbeatInterval.unref) heartbeatInterval.unref();
+
+// Periodically push live telemetry & media state only while authenticated clients are connected
 let tickCount = 0;
 const syncInterval = setInterval(() => {
-  if (liveSockets.size === 0) return;
+  let hasAuthed = false;
+  for (const meta of liveSockets.values()) {
+    if (meta.authenticated) { hasAuthed = true; break; }
+  }
+  if (!hasAuthed) return;
   tickCount += 1;
   broadcastState(tickCount % 2 === 0);
 }, 4000);
@@ -727,21 +1191,24 @@ server.listen(PORT, '0.0.0.0', () => {
   winControl.start();
   mediaService.start();
 
-  const lanUrl = systemService.getPrimaryLanUrl(PORT);
+  const proto = usingTls ? 'https' : 'http';
+  const rawLan = systemService.getPrimaryLanUrl(PORT);
+  const lanUrl = usingTls ? rawLan.replace(/^http:/, 'https:') : rawLan;
   console.log('\n======================================================');
-  console.log('  Unified Control System is LIVE');
+  console.log('  Unified Control System v2.0 is LIVE');
   console.log('======================================================');
-  console.log(`  Laptop (Local):  http://localhost:${PORT}`);
+  console.log(`  Laptop (Local):  ${proto}://localhost:${PORT}`);
   console.log(`  Phone / iPad:    ${lanUrl}`);
   console.log(`  Pairing PIN:     ${authManager.pin}`);
   console.log('------------------------------------------------------');
-  console.log('  Tip: Open http://localhost:' + PORT + ' on your laptop');
+  console.log(`  Tip: Open ${proto}://localhost:${PORT} on your laptop`);
   console.log('       and tap the QR icon to pair your phone instantly.');
   console.log('======================================================\n');
 });
 
 function shutdownGracefully() {
   clearInterval(syncInterval);
+  clearInterval(heartbeatInterval);
   winControl.stop();
   mediaService.stop();
   server.close(() => process.exit(0));

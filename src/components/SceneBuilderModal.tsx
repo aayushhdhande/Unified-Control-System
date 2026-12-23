@@ -41,7 +41,7 @@ const COLOR_OPTIONS = ['#b85a64', '#c97834', '#c99438', '#3f8a6e', '#3a88a8', '#
 
 const ACTION_PALETTE: { type: SceneActionType; label: string; color: string; hint: string }[] = [
   { type: 'launchApp', label: 'Launch App', color: '#4a78b5', hint: 'Open a selected app on your laptop' },
-  { type: 'openBrave', label: 'Open in Brave', color: '#c97834', hint: 'Open a website in Brave Browser' },
+  { type: 'openUrl', label: 'Open Website', color: '#c97834', hint: 'Open a website in your preferred/default browser' },
   { type: 'wait', label: 'Wait', color: '#636c7a', hint: 'Pause before the next step' },
   { type: 'volume', label: 'Set Volume', color: '#3a88a8', hint: 'Set master laptop volume' },
   { type: 'mute', label: 'Mute / Unmute', color: '#3f8a84', hint: 'Silence or restore audio' },
@@ -52,7 +52,7 @@ const ACTION_PALETTE: { type: SceneActionType; label: string; color: string; hin
 
 function stepIcon(type: SceneActionType) {
   if (type === 'launchApp') return <Rocket size={15} />;
-  if (type === 'openBrave') return <Globe size={15} />;
+  if (type === 'openUrl' || type === 'openBrave') return <Globe size={15} />;
   if (type === 'wait') return <Clock size={15} />;
   if (type === 'volume') return <Volume2 size={15} />;
   if (type === 'mute') return <VolumeX size={15} />;
@@ -62,12 +62,13 @@ function stepIcon(type: SceneActionType) {
 }
 
 function stepMeta(type: SceneActionType) {
-  return ACTION_PALETTE.find((p) => p.type === type) || ACTION_PALETTE[0];
+  const normalized = type === 'openBrave' ? 'openUrl' : type;
+  return ACTION_PALETTE.find((p) => p.type === normalized) || ACTION_PALETTE[0];
 }
 
 function defaultAction(type: SceneActionType, apps: AppItem[]): SceneAction {
   if (type === 'launchApp') return { type, target: apps[0]?.id || 'app-brave' };
-  if (type === 'openBrave') return { type, url: 'https://', newWindow: false, fullscreen: false };
+  if (type === 'openUrl' || type === 'openBrave') return { type: 'openUrl', url: 'https://', newWindow: false, fullscreen: false };
   if (type === 'wait') return { type, seconds: 2 };
   if (type === 'volume') return { type, value: 50 };
   if (type === 'mute') return { type, value: true };
@@ -334,7 +335,7 @@ export function SceneBuilderModal({
                           </select>
                         )}
 
-                        {step.type === 'openBrave' && (
+                        {(step.type === 'openUrl' || step.type === 'openBrave') && (
                           <div className="stack-sm">
                             <input
                               className="input-field"
@@ -350,7 +351,7 @@ export function SceneBuilderModal({
                                   checked={Boolean(step.newWindow)}
                                   onChange={(e) => updateStep(idx, { newWindow: e.target.checked })}
                                 />
-                                New Brave window
+                                New window
                               </label>
                               <label className="row" style={{ gap: 6, cursor: 'pointer' }}>
                                 <input

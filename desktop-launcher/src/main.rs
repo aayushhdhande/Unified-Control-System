@@ -20,7 +20,9 @@ use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuIt
 use tray_icon::{Icon as TrayIconImg, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use wry::{WebContext, WebView, WebViewBuilder};
 
-use server::{DEFAULT_PORT, LOCAL_URL, ServerState};
+use server::ServerState;
+
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug, Clone)]
 enum UserEvent {
@@ -30,8 +32,11 @@ enum UserEvent {
     StopServer,
     RestartServer,
     ToggleAutostart,
+    SetupFirewall,
     CopyLan,
     OpenBrowser,
+    OpenUpdate,
+    UpdateAvailable(String, String),
     QuitApp,
     ServerStatusChanged(ServerState),
     Tick,
@@ -42,8 +47,12 @@ struct SharedState {
     node_exe: Option<PathBuf>,
     child: Option<Child>,
     status: ServerState,
+    port: u16,
+    use_tls: bool,
     autostart: bool,
     lan_url: String,
+    update_tag: Option<String>,
+    update_url: Option<String>,
     manual_stop: bool,
 }
 
@@ -57,7 +66,6 @@ fn load_tray_icon() -> TrayIconImg {
     if let Ok(icon) = TrayIconImg::from_resource(1, Some((32, 32))) {
         return icon;
     }
-    // Minimal 16x16 dark rounded fallback icon with crisp white center dot
     let mut rgba = Vec::with_capacity(16 * 16 * 4);
     for y in 0..16i32 {
         for x in 0..16i32 {
@@ -89,8 +97,10 @@ fn handle_ipc_message(body: &str, proxy: &EventLoopProxy<UserEvent>) {
         Some("stop_server") => { let _ = proxy.send_event(UserEvent::StopServer); }
         Some("restart_server") => { let _ = proxy.send_event(UserEvent::RestartServer); }
         Some("toggle_autostart") => { let _ = proxy.send_event(UserEvent::ToggleAutostart); }
+        Some("setup_firewall") => { let _ = proxy.send_event(UserEvent::SetupFirewall); }
         Some("copy_lan") => { let _ = proxy.send_event(UserEvent::CopyLan); }
         Some("open_browser") => { let _ = proxy.send_event(UserEvent::OpenBrowser); }
+        Some("open_update") => { let _ = proxy.send_event(UserEvent::OpenUpdate); }
         Some("hide_to_tray") => { let _ = proxy.send_event(UserEvent::HideToTray); }
         Some("quit_app") => { let _ = proxy.send_event(UserEvent::QuitApp); }
         _ => {}
@@ -99,19 +109,25 @@ fn handle_ipc_message(body: &str, proxy: &EventLoopProxy<UserEvent>) {
 
 fn start_server_async(shared: Arc<Mutex<SharedState>>, proxy: EventLoopProxy<UserEvent>) {
     thread::spawn(move || {
-        let base_dir = {
+        let (base_dir, port, use_tls) = {
             let mut s = shared.lock().unwrap();
             if matches!(s.status, ServerState::Starting | ServerState::Bootstrapping(_)) {
                 return;
             }
+            let (cfg_port, cfg_tls) = server::read_config_port_and_tls(&s.base_dir);
+            s.port = cfg_port;
+            s.use_tls = cfg_tls;
             s.manual_stop = false;
             s.status = ServerState::Starting;
-            s.base_dir.clone()
+            (s.base_dir.clone(), s.port, s.use_tls)
         };
         let _ = proxy.send_event(UserEvent::ServerStatusChanged(ServerState::Starting));
 
-        if server::is_server_up(DEFAULT_PORT) {
-            let lan = server::get_lan_url(DEFAULT_PORT);
+        if server::is_server_up(port) {
+            let mut lan = server::get_lan_url(port);
+            if use_tls && lan.starts_with("http://") {
+                lan = lan.replacen("http://", "https://", 1);
+            }
             {
                 let mut s = shared.lock().unwrap();
                 s.lan_url = lan;
@@ -121,7 +137,6 @@ fn start_server_async(shared: Arc<Mutex<SharedState>>, proxy: EventLoopProxy<Use
             return;
         }
 
-        // Ensure Node.js LTS is installed
         let mut node_exe = server::find_node_exe();
         if node_exe.is_none() {
             let _ = proxy.send_event(UserEvent::ServerStatusChanged(ServerState::Bootstrapping(
@@ -160,7 +175,6 @@ fn start_server_async(shared: Arc<Mutex<SharedState>>, proxy: EventLoopProxy<Use
         let node_exe = node_exe.unwrap();
         shared.lock().unwrap().node_exe = Some(node_exe.clone());
 
-        // First-time dependency & build bootstrap if downloaded as a raw repo/zip
         let (needs_install, needs_native, needs_web) = server::needs_bootstrap(&base_dir);
         if needs_install || needs_native || needs_web {
             let msg = if needs_install {
@@ -184,8 +198,11 @@ fn start_server_async(shared: Arc<Mutex<SharedState>>, proxy: EventLoopProxy<Use
                 shared.lock().unwrap().child = Some(child);
                 let deadline = Instant::now() + Duration::from_secs(18);
                 while Instant::now() < deadline {
-                    if server::is_server_up(DEFAULT_PORT) {
-                        let lan = server::get_lan_url(DEFAULT_PORT);
+                    if server::is_server_up(port) {
+                        let mut lan = server::get_lan_url(port);
+                        if use_tls && lan.starts_with("http://") {
+                            lan = lan.replacen("http://", "https://", 1);
+                        }
                         {
                             let mut s = shared.lock().unwrap();
                             s.lan_url = lan;
@@ -198,7 +215,7 @@ fn start_server_async(shared: Arc<Mutex<SharedState>>, proxy: EventLoopProxy<Use
                 }
                 let err = ServerState::Error(format!(
                     "Server did not respond on port {}. Check the log below.",
-                    DEFAULT_PORT
+                    port
                 ));
                 shared.lock().unwrap().status = err.clone();
                 let _ = proxy.send_event(UserEvent::ServerStatusChanged(err));
@@ -228,13 +245,22 @@ fn build_active_ui(
     }
     let window = wb.build(event_loop).map_err(|e| e.to_string())?;
 
-    let (status, lan_url, autostart, base_dir) = {
+    let (status, port, use_tls, lan_url, autostart, base_dir, update_tag) = {
         let s = shared.lock().unwrap();
-        (s.status.clone(), s.lan_url.clone(), s.autostart, s.base_dir.clone())
+        (
+            s.status.clone(),
+            s.port,
+            s.use_tls,
+            s.lan_url.clone(),
+            s.autostart,
+            s.base_dir.clone(),
+            s.update_tag.clone(),
+        )
     };
     let show_app = status == ServerState::Running;
     let ipc_proxy = proxy.clone();
     let init_script = ui::desktop_bar_init_script(&lan_url, autostart);
+    let url = server::local_url(port, use_tls);
 
     let mut builder = WebViewBuilder::new_with_web_context(web_ctx)
         .with_initialization_script(&init_script)
@@ -244,13 +270,23 @@ fn build_active_ui(
         .with_background_color((9, 9, 11, 255));
 
     if show_app {
-        builder = builder.with_url(LOCAL_URL);
+        builder = builder.with_url(&url);
     } else {
         let log_tail = server::read_log_tail(&base_dir, 24);
         builder = builder.with_html(ui::status_html(&status, &lan_url, autostart, &log_tail));
     }
 
     let webview = builder.build(&window).map_err(|e| e.to_string())?;
+    if show_app {
+        if let Some(tag) = update_tag {
+            let tag_json = serde_json::to_string(&tag).unwrap_or_else(|_| "\"\"".to_string());
+            let _ = webview.evaluate_script(&format!(
+                "setTimeout(()=>{{window.__UCS_SET_UPDATE__&&window.__UCS_SET_UPDATE__({});}},1200);",
+                tag_json
+            ));
+        }
+    }
+
     Ok(ActiveUi {
         window,
         webview,
@@ -263,7 +299,6 @@ fn main() {
     let start_in_tray = args.iter().any(|a| a.eq_ignore_ascii_case("--tray"));
     let data_dir = win_util::app_local_data_dir();
 
-    // Enforce single instance; double-clicking the exe again raises the existing window.
     let _guard = win_util::SingleInstanceGuard::acquire();
     if _guard.already_running {
         if !start_in_tray {
@@ -282,10 +317,9 @@ fn main() {
         return;
     }
 
-    // Enable auto-start on Windows login by default on first run (respects user toggling off later).
+    let (initial_port, initial_tls) = server::read_config_port_and_tls(&base_dir);
     let autostart = win_util::ensure_default_autostart();
 
-    // Ensure WebView2 Runtime exists (Windows 11 and updated Windows 10 include it).
     let mut has_webview2 = win_util::is_webview2_installed();
     if !has_webview2 && !start_in_tray {
         if win_util::ask_yes_no(
@@ -297,25 +331,41 @@ fn main() {
         }
     }
 
-    let initial_status = if server::is_server_up(DEFAULT_PORT) {
+    let initial_status = if server::is_server_up(initial_port) {
         ServerState::Running
     } else {
         ServerState::Stopped
     };
-    let initial_lan = server::get_lan_url(DEFAULT_PORT);
+    let mut initial_lan = server::get_lan_url(initial_port);
+    if initial_tls && initial_lan.starts_with("http://") {
+        initial_lan = initial_lan.replacen("http://", "https://", 1);
+    }
 
     let shared = Arc::new(Mutex::new(SharedState {
         base_dir: base_dir.clone(),
         node_exe: server::find_node_exe(),
         child: None,
         status: initial_status.clone(),
+        port: initial_port,
+        use_tls: initial_tls,
         autostart,
         lan_url: initial_lan.clone(),
+        update_tag: None,
+        update_url: None,
         manual_stop: false,
     }));
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
+
+    // Non-blocking GitHub Releases update check on startup
+    let upd_proxy = proxy.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(4));
+        if let Some((tag, url)) = win_util::check_latest_github_release(APP_VERSION) {
+            let _ = upd_proxy.send_event(UserEvent::UpdateAvailable(tag, url));
+        }
+    });
 
     // Build System Tray icon & menu
     let menu = Menu::new();
@@ -333,7 +383,9 @@ fn main() {
     let item_stop = MenuItem::new("Stop Server", initial_status == ServerState::Running, None);
     let item_restart = MenuItem::new("Restart Server", true, None);
     let item_copy = MenuItem::new(format!("Copy Phone URL ({})", initial_lan), true, None);
+    let item_firewall = MenuItem::new("Configure Windows Firewall…", true, None);
     let item_browser = MenuItem::new("Open in Browser", true, None);
+    let item_update = MenuItem::new("Check / Open Update", false, None);
     let item_autostart = CheckMenuItem::new("Start on Windows Login", true, autostart, None);
     let item_quit = MenuItem::new("Quit App (Keep Server On)", true, None);
 
@@ -345,7 +397,9 @@ fn main() {
     let _ = menu.append(&item_restart);
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&item_copy);
+    let _ = menu.append(&item_firewall);
     let _ = menu.append(&item_browser);
+    let _ = menu.append(&item_update);
     let _ = menu.append(&item_autostart);
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&item_quit);
@@ -355,7 +409,9 @@ fn main() {
     let id_stop = item_stop.id().clone();
     let id_restart = item_restart.id().clone();
     let id_copy = item_copy.id().clone();
+    let id_firewall = item_firewall.id().clone();
     let id_browser = item_browser.id().clone();
+    let id_update = item_update.id().clone();
     let id_autostart = item_autostart.id().clone();
     let id_quit = item_quit.id().clone();
 
@@ -371,8 +427,12 @@ fn main() {
             let _ = tray_proxy.send_event(UserEvent::RestartServer);
         } else if ev.id == id_copy {
             let _ = tray_proxy.send_event(UserEvent::CopyLan);
+        } else if ev.id == id_firewall {
+            let _ = tray_proxy.send_event(UserEvent::SetupFirewall);
         } else if ev.id == id_browser {
             let _ = tray_proxy.send_event(UserEvent::OpenBrowser);
+        } else if ev.id == id_update {
+            let _ = tray_proxy.send_event(UserEvent::OpenUpdate);
         } else if ev.id == id_autostart {
             let _ = tray_proxy.send_event(UserEvent::ToggleAutostart);
         } else if ev.id == id_quit {
@@ -403,7 +463,6 @@ fn main() {
         .build()
         .expect("Failed to create system tray icon");
 
-    // Background monitor: keeps tray state accurate + wakes existing instance on second launch.
     let mon_shared = shared.clone();
     let mon_proxy = proxy.clone();
     let mon_data_dir = data_dir.clone();
@@ -416,7 +475,8 @@ fn main() {
             }
             if last_tick.elapsed() >= Duration::from_secs(3) {
                 last_tick = Instant::now();
-                let up = server::is_server_up(DEFAULT_PORT);
+                let port = mon_shared.lock().unwrap().port;
+                let up = server::is_server_up(port);
                 let change = {
                     let mut s = mon_shared.lock().unwrap();
                     match (&s.status, up) {
@@ -428,7 +488,11 @@ fn main() {
                             Some(ServerState::Stopped)
                         }
                         (ServerState::Stopped, true) => {
-                            s.lan_url = server::get_lan_url(DEFAULT_PORT);
+                            let mut lan = server::get_lan_url(s.port);
+                            if s.use_tls && lan.starts_with("http://") {
+                                lan = lan.replacen("http://", "https://", 1);
+                            }
+                            s.lan_url = lan;
                             s.status = ServerState::Running;
                             Some(ServerState::Running)
                         }
@@ -444,7 +508,6 @@ fn main() {
         }
     });
 
-    // Always start server automatically by default!
     if initial_status != ServerState::Running {
         start_server_async(shared.clone(), proxy.clone());
     }
@@ -452,7 +515,7 @@ fn main() {
     let mut web_ctx = WebContext::new(Some(win_util::webview2_user_data_dir()));
     let mut active_ui: Option<ActiveUi> = None;
 
-    let sync_tray = move |status: &ServerState, lan: &str, autostart: bool| {
+    let sync_tray = move |status: &ServerState, lan: &str, autostart: bool, update_tag: &Option<String>| {
         let (label, tip, can_start, can_stop) = match status {
             ServerState::Running => ("Status: Running", format!("Unified Control System — Running ({})", lan), false, true),
             ServerState::Starting => ("Status: Starting…", "Unified Control System — Starting…".to_string(), false, true),
@@ -465,22 +528,42 @@ fn main() {
         item_stop.set_enabled(can_stop);
         item_copy.set_text(format!("Copy Phone URL ({})", lan));
         item_autostart.set_checked(autostart);
+        if let Some(tag) = update_tag {
+            item_update.set_text(format!("Update Available ({})", tag));
+            item_update.set_enabled(true);
+        }
         let _ = tray.set_tooltip(Some(tip));
     };
 
-    let sync_webview = |ui_opt: &mut Option<ActiveUi>, status: &ServerState, lan: &str, autostart: bool, base_dir: &PathBuf| {
+    let sync_webview = |ui_opt: &mut Option<ActiveUi>,
+                        status: &ServerState,
+                        port: u16,
+                        use_tls: bool,
+                        lan: &str,
+                        autostart: bool,
+                        update_tag: &Option<String>,
+                        base_dir: &PathBuf| {
         let Some(ui) = ui_opt.as_mut() else { return };
         match status {
             ServerState::Running => {
                 if !ui.showing_app {
-                    let _ = ui.webview.load_url(LOCAL_URL);
+                    let url = server::local_url(port, use_tls);
+                    let _ = ui.webview.load_url(&url);
                     ui.showing_app = true;
                 } else {
                     let lan_json = serde_json::to_string(lan).unwrap_or_else(|_| "\"\"".to_string());
+                    let upd_call = match update_tag {
+                        Some(tag) => format!(
+                            "window.__UCS_SET_UPDATE__&&window.__UCS_SET_UPDATE__({});",
+                            serde_json::to_string(tag).unwrap_or_else(|_| "\"\"".to_string())
+                        ),
+                        None => String::new(),
+                    };
                     let _ = ui.webview.evaluate_script(&format!(
-                        "window.__UCS_SET_AUTOSTART__&&window.__UCS_SET_AUTOSTART__({});window.__UCS_SET_LAN_URL__&&window.__UCS_SET_LAN_URL__({});",
+                        "window.__UCS_SET_AUTOSTART__&&window.__UCS_SET_AUTOSTART__({});window.__UCS_SET_LAN_URL__&&window.__UCS_SET_LAN_URL__({});{}",
                         if autostart { "true" } else { "false" },
-                        lan_json
+                        lan_json,
+                        upd_call
                     ));
                 }
             }
@@ -492,7 +575,7 @@ fn main() {
         }
     };
 
-    sync_tray(&initial_status, &initial_lan, autostart);
+    sync_tray(&initial_status, &initial_lan, autostart, &None);
 
     event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -504,20 +587,27 @@ fn main() {
                         match build_active_ui(target, &mut web_ctx, &shared, &proxy) {
                             Ok(ui) => active_ui = Some(ui),
                             Err(e) => {
+                                let (p, t) = {
+                                    let s = shared.lock().unwrap();
+                                    (s.port, s.use_tls)
+                                };
                                 win_util::show_info(
                                     "Unified Control System",
                                     &format!("Embedded window unavailable ({}). Opening in your browser instead.", e),
                                 );
-                                win_util::open_external(LOCAL_URL);
+                                win_util::open_external(&server::local_url(p, t));
                             }
                         }
                     } else {
-                        win_util::open_external(LOCAL_URL);
+                        let (p, t) = {
+                            let s = shared.lock().unwrap();
+                            (s.port, s.use_tls)
+                        };
+                        win_util::open_external(&server::local_url(p, t));
                     }
                 }
             }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
-                // Destroy the WebView2 instance completely when minimized to tray -> drops RAM back to ~5-10 MB!
                 active_ui = None;
             }
             Event::UserEvent(user_ev) => match user_ev {
@@ -530,10 +620,20 @@ fn main() {
                         has_webview2 = true;
                         match build_active_ui(target, &mut web_ctx, &shared, &proxy) {
                             Ok(ui) => active_ui = Some(ui),
-                            Err(_) => win_util::open_external(LOCAL_URL),
+                            Err(_) => {
+                                let (p, t) = {
+                                    let s = shared.lock().unwrap();
+                                    (s.port, s.use_tls)
+                                };
+                                win_util::open_external(&server::local_url(p, t));
+                            }
                         }
                     } else {
-                        win_util::open_external(LOCAL_URL);
+                        let (p, t) = {
+                            let s = shared.lock().unwrap();
+                            (s.port, s.use_tls)
+                        };
+                        win_util::open_external(&server::local_url(p, t));
                     }
                 }
                 UserEvent::HideToTray => {
@@ -543,67 +643,105 @@ fn main() {
                     start_server_async(shared.clone(), proxy.clone());
                 }
                 UserEvent::StopServer => {
-                    let (lan, autostart, base_dir) = {
+                    let (port, use_tls, lan, autostart, upd, base_dir) = {
                         let mut s = shared.lock().unwrap();
                         s.manual_stop = true;
-                        server::kill_server_process(&mut s.child, DEFAULT_PORT);
+                        let p = s.port;
+                        server::kill_server_process(&mut s.child, p);
                         s.status = ServerState::Stopped;
-                        (s.lan_url.clone(), s.autostart, s.base_dir.clone())
+                        (s.port, s.use_tls, s.lan_url.clone(), s.autostart, s.update_tag.clone(), s.base_dir.clone())
                     };
-                    sync_tray(&ServerState::Stopped, &lan, autostart);
-                    sync_webview(&mut active_ui, &ServerState::Stopped, &lan, autostart, &base_dir);
+                    sync_tray(&ServerState::Stopped, &lan, autostart, &upd);
+                    sync_webview(&mut active_ui, &ServerState::Stopped, port, use_tls, &lan, autostart, &upd, &base_dir);
                 }
                 UserEvent::RestartServer => {
-                    let (lan, autostart, base_dir) = {
+                    let (port, use_tls, lan, autostart, upd, base_dir) = {
                         let mut s = shared.lock().unwrap();
-                        server::kill_server_process(&mut s.child, DEFAULT_PORT);
+                        let p = s.port;
+                        server::kill_server_process(&mut s.child, p);
+                        let (cfg_port, cfg_tls) = server::read_config_port_and_tls(&s.base_dir);
+                        s.port = cfg_port;
+                        s.use_tls = cfg_tls;
                         s.status = ServerState::Starting;
-                        (s.lan_url.clone(), s.autostart, s.base_dir.clone())
+                        (s.port, s.use_tls, s.lan_url.clone(), s.autostart, s.update_tag.clone(), s.base_dir.clone())
                     };
-                    sync_tray(&ServerState::Starting, &lan, autostart);
-                    sync_webview(&mut active_ui, &ServerState::Starting, &lan, autostart, &base_dir);
+                    sync_tray(&ServerState::Starting, &lan, autostart, &upd);
+                    sync_webview(&mut active_ui, &ServerState::Starting, port, use_tls, &lan, autostart, &upd, &base_dir);
                     start_server_async(shared.clone(), proxy.clone());
                 }
                 UserEvent::ToggleAutostart => {
-                    let (next, status, lan, base_dir) = {
+                    let (next, status, port, use_tls, lan, upd, base_dir) = {
                         let mut s = shared.lock().unwrap();
                         let desired = !s.autostart;
                         if win_util::set_autostart(desired) {
                             s.autostart = desired;
                         }
-                        (s.autostart, s.status.clone(), s.lan_url.clone(), s.base_dir.clone())
+                        (s.autostart, s.status.clone(), s.port, s.use_tls, s.lan_url.clone(), s.update_tag.clone(), s.base_dir.clone())
                     };
-                    sync_tray(&status, &lan, next);
-                    sync_webview(&mut active_ui, &status, &lan, next, &base_dir);
+                    sync_tray(&status, &lan, next, &upd);
+                    sync_webview(&mut active_ui, &status, port, use_tls, &lan, next, &upd, &base_dir);
+                }
+                UserEvent::SetupFirewall => {
+                    let port = shared.lock().unwrap().port;
+                    if win_util::configure_windows_firewall(port) {
+                        win_util::show_info(
+                            "Windows Firewall",
+                            &format!(
+                                "Requested administrator permission to allow inbound TCP port {} on Private Wi-Fi and Mobile Hotspot (192.168.137.0/24).",
+                                port
+                            ),
+                        );
+                    } else {
+                        win_util::show_error("Windows Firewall", "Could not launch the firewall helper (UAC prompt canceled).");
+                    }
                 }
                 UserEvent::CopyLan => {
                     let lan = shared.lock().unwrap().lan_url.clone();
                     win_util::copy_to_clipboard(&lan);
                 }
                 UserEvent::OpenBrowser => {
-                    win_util::open_external(LOCAL_URL);
+                    let (p, t) = {
+                        let s = shared.lock().unwrap();
+                        (s.port, s.use_tls)
+                    };
+                    win_util::open_external(&server::local_url(p, t));
+                }
+                UserEvent::OpenUpdate => {
+                    let url = shared.lock().unwrap().update_url.clone();
+                    if let Some(u) = url {
+                        win_util::open_external(&u);
+                    }
+                }
+                UserEvent::UpdateAvailable(tag, url) => {
+                    let (status, port, use_tls, lan, autostart, base_dir) = {
+                        let mut s = shared.lock().unwrap();
+                        s.update_tag = Some(tag.clone());
+                        s.update_url = Some(url);
+                        (s.status.clone(), s.port, s.use_tls, s.lan_url.clone(), s.autostart, s.base_dir.clone())
+                    };
+                    let upd = Some(tag);
+                    sync_tray(&status, &lan, autostart, &upd);
+                    sync_webview(&mut active_ui, &status, port, use_tls, &lan, autostart, &upd, &base_dir);
                 }
                 UserEvent::QuitApp => {
-                    // Detach from the server so it stays running in the background.
-                    // The server only stops via "Stop Server" or stop.bat.
                     let _ = shared.lock().unwrap().child.take();
                     active_ui = None;
                     *control_flow = ControlFlow::Exit;
                 }
                 UserEvent::ServerStatusChanged(status) => {
-                    let (lan, autostart, base_dir) = {
+                    let (port, use_tls, lan, autostart, upd, base_dir) = {
                         let s = shared.lock().unwrap();
-                        (s.lan_url.clone(), s.autostart, s.base_dir.clone())
+                        (s.port, s.use_tls, s.lan_url.clone(), s.autostart, s.update_tag.clone(), s.base_dir.clone())
                     };
-                    sync_tray(&status, &lan, autostart);
-                    sync_webview(&mut active_ui, &status, &lan, autostart, &base_dir);
+                    sync_tray(&status, &lan, autostart, &upd);
+                    sync_webview(&mut active_ui, &status, port, use_tls, &lan, autostart, &upd, &base_dir);
                 }
                 UserEvent::Tick => {
-                    let (status, lan, autostart) = {
+                    let (status, lan, autostart, upd) = {
                         let s = shared.lock().unwrap();
-                        (s.status.clone(), s.lan_url.clone(), s.autostart)
+                        (s.status.clone(), s.lan_url.clone(), s.autostart, s.update_tag.clone())
                     };
-                    sync_tray(&status, &lan, autostart);
+                    sync_tray(&status, &lan, autostart, &upd);
                 }
             },
             _ => {}

@@ -1,6 +1,6 @@
 [package]
 name = "unified-control-system"
-version = "1.1.0"
+version = "2.0.0"
 edition = "2021"
 description = "Lightweight native Windows desktop control center and background launcher for Unified Control System."
 

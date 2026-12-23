@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Bell, Laptop, Plus, Send, Smartphone, Tablet, Trash2 } from 'lucide-react';
+import { Bell, Laptop, Plus, Power, Send, Smartphone, Tablet, Trash2 } from 'lucide-react';
 import { api } from '../api';
-import type { CompanionDevice, PairedClient, UnifiedState } from '../types';
+import type { ClientRole, CompanionDevice, PairedClient, UnifiedState } from '../types';
 import { Sheet } from './HomeSheets';
 
 export function DevicesView({
@@ -54,7 +54,7 @@ export function DevicesView({
             <div className="muted">Tap any device to control or configure</div>
           </div>
           {isHost && (
-            <button className="pill-btn primary" onClick={onOpenPair}>
+            <button className="pill-btn primary" style={{ whiteSpace: 'nowrap', flexShrink: 0 }} onClick={onOpenPair}>
               <Plus size={15} />
               Pair Device
             </button>
@@ -172,30 +172,84 @@ export function DevicesView({
               return (
                 <div className="list-row" key={client.id}>
                   <div className="list-row-info">
-                    <div className="row" style={{ gap: 8 }}>
+                    <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                       <div className="list-row-title">{client.name}</div>
+                      <span className="tile-badge-pill">{client.role === 'media_only' ? 'Media' : client.role === 'admin' ? 'Admin' : 'Full'}</span>
                       {isSelf && <span className="tile-badge-pill">This device</span>}
                     </div>
                     <div className="list-row-sub">
                       {client.type} · IP {client.lastIp}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    className="icon-circle-btn tone-danger"
-                    style={{ width: 40, height: 40, flexShrink: 0 }}
-                    onClick={() => setConfirmRemove(client)}
-                    title={`Remove ${client.name}`}
-                    aria-label={`Remove ${client.name}`}
-                  >
-                    <Trash2 size={15} strokeWidth={1.8} />
-                  </button>
+                  <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                    {isHost && (
+                      <select
+                        className="input-field"
+                        style={{ width: 'auto', minHeight: 34, padding: '4px 8px', fontSize: 12 }}
+                        value={client.role || 'full'}
+                        onChange={(e) =>
+                          api
+                            .setClientRole(client.id, e.target.value as ClientRole)
+                            .then(() => {
+                              onRefresh();
+                              showToast(`Updated ${client.name} role`, 'success');
+                            })
+                            .catch(() => showToast('Could not update role', 'error'))
+                        }
+                        aria-label={`Role for ${client.name}`}
+                      >
+                        <option value="admin">Admin</option>
+                        <option value="full">Full</option>
+                        <option value="media_only">Media Only</option>
+                      </select>
+                    )}
+                    <button
+                      type="button"
+                      className="icon-circle-btn tone-danger"
+                      style={{ width: 38, height: 38, flexShrink: 0 }}
+                      onClick={() => setConfirmRemove(client)}
+                      title={`Remove ${client.name}`}
+                      aria-label={`Remove ${client.name}`}
+                    >
+                      <Trash2 size={15} strokeWidth={1.8} />
+                    </button>
+                  </div>
                 </div>
               );
             })}
           </div>
         )}
       </div>
+
+      {/* Wake-on-LAN LAN Devices */}
+      {(state.config.wakeDevices || []).length > 0 && (
+        <div className="glass-panel stack-sm">
+          <strong style={{ fontSize: 16 }}>Wake-on-LAN</strong>
+          <div className="list-stack">
+            {(state.config.wakeDevices || []).map((wd) => (
+              <div className="list-row" key={wd.id}>
+                <div className="list-row-info">
+                  <div className="list-row-title">{wd.name}</div>
+                  <div className="list-row-sub">{wd.mac}</div>
+                </div>
+                <button
+                  type="button"
+                  className="pill-btn primary pill-sm"
+                  onClick={() =>
+                    api
+                      .sendWakeOnLan(wd.mac, wd.broadcast || '255.255.255.255')
+                      .then(() => showToast(`Sent magic packet to ${wd.name}`, 'success'))
+                      .catch((err) => showToast(err instanceof Error ? err.message : 'Wake failed', 'error'))
+                  }
+                >
+                  <Power size={13} />
+                  Wake
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <Sheet
         open={Boolean(confirmRemove)}

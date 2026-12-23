@@ -3,6 +3,20 @@
   "homeName": "My Room",
   "theme": "midnight",
   "port": 3847,
+  "trustProxy": false,
+  "tlsCertPath": "",
+  "tlsKeyPath": "",
+  "webhookAllowlist": [],
+  "preferredBrowser": "default",
+  "protectedProcesses": ["explorer", "dwm", "taskmgr", "cmd", "powershell", "pwsh", "windowsterminal", "conhost", "node"],
+  "knownTrayProcesses": ["EpicGamesLauncher", "Steam", "steamwebhelper", "Discord", "Spotify", "obs64", "RiotClientServices", "Battle.net", "Origin", "EADesktop", "UbisoftConnect", "Telegram"],
+  "batteryAlerts": {
+    "enabled": true,
+    "lowThreshold": 20,
+    "fullThreshold": 100
+  },
+  "apiKeys": [],
+  "wakeDevices": [],
   "shutdownDelaySec": 15,
   "instantLock": false,
   "laptopDevice": {
@@ -60,10 +74,10 @@
       "name": "Standby Mode",
       "icon": "clock",
       "color": "#3a88a8",
-      "description": "Open a fullscreen clock in Brave Browser",
+      "description": "Open a fullscreen clock in your browser",
       "actions": [
         {
-          "type": "openBrave",
+          "type": "openUrl",
           "url": "https://time.is/",
           "newWindow": true,
           "fullscreen": true
@@ -75,10 +89,10 @@
       "name": "Music",
       "icon": "music",
       "color": "#b85a64",
-      "description": "Open YouTube Music in Brave Browser",
+      "description": "Open YouTube Music in your browser",
       "actions": [
         {
-          "type": "openBrave",
+          "type": "openUrl",
           "url": "https://music.youtube.com",
           "newWindow": false,
           "fullscreen": false

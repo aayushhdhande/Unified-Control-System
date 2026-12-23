@@ -1,5 +1,6 @@
 import os from 'node:os';
 import crypto from 'node:crypto';
+import dgram from 'node:dgram';
 import { execFile } from 'node:child_process';
 import { winControl } from './audio.js';
 import { mediaService } from './media.js';
@@ -16,9 +17,91 @@ function sleepMs(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const ALLOWED_SLEEP_TIMER_ACTIONS = new Set(['pause', 'mute', 'displayoff', 'sleep', 'shutdown']);
+
 class SystemService {
   constructor() {
     this.pendingPower = null;
+    this.sleepTimer = null;
+    this.sleepTimerHandle = null;
+  }
+
+  getActiveSleepTimer() {
+    if (!this.sleepTimer) return null;
+    const remainingSec = Math.max(0, Math.ceil((this.sleepTimer.executesAt - Date.now()) / 1000));
+    if (remainingSec <= 0) return null;
+    return {
+      action: this.sleepTimer.action,
+      minutes: this.sleepTimer.minutes,
+      executesAt: this.sleepTimer.executesAt,
+      remainingSec,
+    };
+  }
+
+  cancelSleepTimer() {
+    if (this.sleepTimerHandle) {
+      clearTimeout(this.sleepTimerHandle);
+      this.sleepTimerHandle = null;
+    }
+    this.sleepTimer = null;
+    return { ok: true, sleepTimer: null, message: 'Sleep timer canceled.' };
+  }
+
+  startSleepTimer(minutes, action = 'sleep', onFire = null) {
+    const mins = Math.max(1, Math.min(480, Math.round(Number(minutes) || 0)));
+    const verb = String(action || 'sleep').toLowerCase();
+    if (!ALLOWED_SLEEP_TIMER_ACTIONS.has(verb)) {
+      return { ok: false, error: 'Unsupported sleep timer action.' };
+    }
+    this.cancelSleepTimer();
+    const executesAt = Date.now() + mins * 60_000;
+    this.sleepTimer = { action: verb, minutes: mins, executesAt };
+    this.sleepTimerHandle = setTimeout(async () => {
+      const firedAction = verb;
+      this.sleepTimerHandle = null;
+      this.sleepTimer = null;
+      if (firedAction === 'pause') {
+        await mediaService.control('pause');
+      } else if (firedAction === 'mute') {
+        await winControl.setMute(true);
+      } else {
+        await this.executePower(firedAction);
+      }
+      if (typeof onFire === 'function') onFire(firedAction);
+    }, mins * 60_000);
+    if (this.sleepTimerHandle.unref) this.sleepTimerHandle.unref();
+    return {
+      ok: true,
+      sleepTimer: this.getActiveSleepTimer(),
+      message: `Sleep timer set for ${mins} min (${verb}).`,
+    };
+  }
+
+  sendWakeOnLan(rawMac, broadcastIp = '255.255.255.255', port = 9) {
+    const hex = String(rawMac || '').replace(/[^0-9a-fA-F]/g, '');
+    if (hex.length !== 12) {
+      return Promise.resolve({ ok: false, error: 'Invalid MAC address. Use format AA:BB:CC:DD:EE:FF.' });
+    }
+    const macBytes = Buffer.from(hex, 'hex');
+    const packet = Buffer.alloc(6 + 16 * 6, 0xff);
+    for (let i = 0; i < 16; i += 1) {
+      macBytes.copy(packet, 6 + i * 6);
+    }
+    return new Promise((resolve) => {
+      const socket = dgram.createSocket('udp4');
+      socket.on('error', (err) => {
+        socket.close();
+        resolve({ ok: false, error: err.message });
+      });
+      socket.bind(() => {
+        socket.setBroadcast(true);
+        socket.send(packet, 0, packet.length, port, broadcastIp, (err) => {
+          socket.close();
+          if (err) return resolve({ ok: false, error: err.message });
+          resolve({ ok: true, mac: hex.match(/.{2}/g).join(':').toUpperCase(), broadcast: broadcastIp });
+        });
+      });
+    });
   }
 
   classifyInterface(name, address) {
@@ -158,6 +241,7 @@ class SystemService {
         current: desktops?.ok && desktops.current >= 1 ? desktops.current : 1,
       },
       pendingPower: this.getActivePendingPower(),
+      sleepTimer: this.getActiveSleepTimer(),
       lanAddresses: this.getLanAddresses(),
     };
   }
@@ -278,15 +362,15 @@ class SystemService {
         const target = String(step.target || '').trim();
         if (!target) return { ok: false, error: 'Select an app for the Launch App step.' };
         actions.push({ type: 'launchApp', target });
-      } else if (type === 'openBrave') {
+      } else if (type === 'openBrave' || type === 'openUrl') {
         const check = appsService.validateCustomTarget(step.url, 'url');
         if (!check.ok) return check;
         const parsed = new URL(check.target);
         if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-          return { ok: false, error: 'Open in Brave only supports http:// or https:// websites.' };
+          return { ok: false, error: 'Open URL only supports http:// or https:// websites.' };
         }
         actions.push({
-          type: 'openBrave',
+          type: type === 'openBrave' ? 'openBrave' : 'openUrl',
           url: check.target,
           newWindow: Boolean(step.newWindow),
           fullscreen: Boolean(step.fullscreen),
@@ -390,10 +474,11 @@ class SystemService {
         results.push({ step: 'media', ...(await mediaService.control(step.command)) });
       } else if (step.type === 'launchApp') {
         results.push({ step: 'launchApp', ...(await appsService.launchById(step.target)) });
-      } else if (step.type === 'openBrave') {
+      } else if (step.type === 'openBrave' || step.type === 'openUrl') {
         results.push({
-          step: 'openBrave',
-          ...appsService.openInBrave(step.url, {
+          step: step.type,
+          ...appsService.openUrl(step.url, {
+            browser: step.type === 'openBrave' ? 'brave' : undefined,
             newWindow: Boolean(step.newWindow),
             fullscreen: Boolean(step.fullscreen),
           }),

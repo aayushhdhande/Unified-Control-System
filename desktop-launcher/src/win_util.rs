@@ -137,6 +137,66 @@ pub fn open_external(target: &str) {
     }
 }
 
+pub fn configure_windows_firewall(port: u16) -> bool {
+    let script = format!(
+        "$p={0};$r1='Unified Control System (TCP '+$p+')';$r2='Unified Control System (Hotspot TCP '+$p+')';\
+if (-not (Get-NetFirewallRule -DisplayName $r1 -ErrorAction SilentlyContinue)) {{\
+New-NetFirewallRule -DisplayName $r1 -Direction Inbound -Protocol TCP -LocalPort $p -Profile Private -Action Allow | Out-Null }};\
+if (-not (Get-NetFirewallRule -DisplayName $r2 -ErrorAction SilentlyContinue)) {{\
+New-NetFirewallRule -DisplayName $r2 -Direction Inbound -Protocol TCP -LocalPort $p -RemoteAddress 192.168.137.0/24 -Action Allow | Out-Null }}",
+        port
+    );
+    let op = to_wide("runas");
+    let exe = to_wide("powershell.exe");
+    let args = to_wide(&format!(
+        "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command \"{}\"",
+        script.replace('"', "\\\"")
+    ));
+    unsafe {
+        let rc = ShellExecuteW(
+            ptr::null_mut(),
+            op.as_ptr(),
+            exe.as_ptr(),
+            args.as_ptr(),
+            ptr::null(),
+            0, // SW_HIDE
+        );
+        (rc as isize) > 32
+    }
+}
+
+pub fn check_latest_github_release(current_version: &str) -> Option<(String, String)> {
+    let ps = "try { $r = Invoke-RestMethod -Uri 'https://api.github.com/repos/aayushhdhande/Unified-Control-System/releases/latest' -Headers @{'User-Agent'='UCS-Desktop'} -TimeoutSec 6; if ($r.tag_name) { Write-Output ($r.tag_name + '|' + $r.html_url) } } catch {}";
+    let out = Command::new("powershell.exe")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    let line = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let (tag, url) = line.split_once('|')?;
+    let clean_latest = tag.trim().trim_start_matches(['v', 'V']);
+    let clean_cur = current_version.trim().trim_start_matches(['v', 'V']);
+    if is_semver_newer(clean_latest, clean_cur) {
+        Some((tag.trim().to_string(), url.trim().to_string()))
+    } else {
+        None
+    }
+}
+
+fn is_semver_newer(candidate: &str, current: &str) -> bool {
+    let parse = |s: &str| -> (u32, u32, u32) {
+        let mut parts = s.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
+        (
+            parts.next().unwrap_or(0),
+            parts.next().unwrap_or(0),
+            parts.next().unwrap_or(0),
+        )
+    };
+    parse(candidate) > parse(current)
+}
+
 pub fn copy_to_clipboard(text: &str) {
     if let Ok(mut child) = Command::new("clip.exe")
         .stdin(Stdio::piped())

@@ -218,7 +218,7 @@ export function AppsView({
                     style={{ padding: '6px 12px', fontSize: 12 }}
                     onClick={() =>
                       api
-                        .focusProcess(win.hwnd)
+                        .focusWindow(win.hwnd)
                         .then(() => {
                           showToast('Focused window', 'success');
                           window.setTimeout(refreshRunning, 400);
@@ -233,7 +233,7 @@ export function AppsView({
                     style={{ padding: '6px 12px', fontSize: 12, color: '#fca5a5' }}
                     onClick={() =>
                       api
-                        .closeProcess(win.hwnd)
+                        .closeWindow(win.hwnd)
                         .then(() => {
                           showToast('Closed window', 'info');
                           setRunning((prev) => prev.filter((x) => x.hwnd !== win.hwnd));

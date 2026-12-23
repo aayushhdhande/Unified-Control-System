@@ -1,6 +1,6 @@
 using System;
 using System.Globalization;
-using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using Windows.Foundation;
@@ -11,7 +11,9 @@ internal static class MediaBridge
 {
     private static GlobalSystemMediaTransportControlsSessionManager _manager;
     private static string _lastArtKey = string.Empty;
-    private static string _lastArtData = string.Empty;
+    private static string _lastArtHash = string.Empty;
+    private static string _lastArtMime = "image/jpeg";
+    private static byte[] _lastArtBytes = null;
 
     private static string EscapeJson(string input)
     {
@@ -22,13 +24,30 @@ internal static class MediaBridge
             char c = input[i];
             if (c == '\\') sb.Append("\\\\");
             else if (c == '"') sb.Append("\\\"");
-            else if (c == '\r') sb.Append(' ');
-            else if (c == '\n') sb.Append(' ');
-            else if (c == '\t') sb.Append(' ');
+            else if (c == '\r' || c == '\n' || c == '\t') sb.Append(' ');
             else if (c < 0x20) sb.Append("\\u" + ((int)c).ToString("x4", CultureInfo.InvariantCulture));
             else sb.Append(c);
         }
         return sb.ToString();
+    }
+
+    private static string AttachId(string json, string reqId)
+    {
+        if (string.IsNullOrEmpty(reqId) || string.IsNullOrEmpty(json) || json[0] != '{')
+            return json;
+        return "{\"id\":" + reqId + "," + json.Substring(1);
+    }
+
+    private static string ShortSha256(byte[] data)
+    {
+        using (var sha = SHA256.Create())
+        {
+            byte[] hash = sha.ComputeHash(data);
+            var sb = new StringBuilder(16);
+            for (int i = 0; i < 8; i++)
+                sb.Append(hash[i].ToString("x2", CultureInfo.InvariantCulture));
+            return sb.ToString();
+        }
     }
 
     private static T WaitResult<T>(IAsyncOperation<T> op, int timeoutMs)
@@ -69,39 +88,42 @@ internal static class MediaBridge
         return null;
     }
 
-    private static string ReadArtworkDataUrl(GlobalSystemMediaTransportControlsSessionMediaProperties props, string artKey)
+    private static void RefreshArtwork(GlobalSystemMediaTransportControlsSessionMediaProperties props, string artKey)
     {
-        if (artKey == _lastArtKey && _lastArtData.Length > 0)
+        if (artKey == _lastArtKey && _lastArtBytes != null)
         {
-            return _lastArtData;
+            return;
         }
         _lastArtKey = artKey;
-        _lastArtData = string.Empty;
+        _lastArtHash = string.Empty;
+        _lastArtMime = "image/jpeg";
+        _lastArtBytes = null;
 
-        if (props == null || props.Thumbnail == null) return string.Empty;
+        if (props == null || props.Thumbnail == null) return;
 
         IRandomAccessStreamWithContentType stream = null;
         DataReader reader = null;
         try
         {
             stream = WaitResult(props.Thumbnail.OpenReadAsync(), 2500);
-            if (stream == null || stream.Size == 0 || stream.Size > 1200000) return string.Empty;
+            if (stream == null || stream.Size == 0 || stream.Size > 1500000) return;
 
             uint size = (uint)stream.Size;
             reader = new DataReader(stream.GetInputStreamAt(0));
             uint loaded = WaitResult(reader.LoadAsync(size), 2500);
-            if (loaded == 0) return string.Empty;
+            if (loaded == 0) return;
 
             byte[] bytes = new byte[loaded];
             reader.ReadBytes(bytes);
 
-            string mime = string.IsNullOrEmpty(stream.ContentType) ? "image/jpeg" : stream.ContentType;
-            _lastArtData = "data:" + mime + ";base64," + Convert.ToBase64String(bytes);
-            return _lastArtData;
+            _lastArtMime = string.IsNullOrEmpty(stream.ContentType) ? "image/jpeg" : stream.ContentType;
+            _lastArtBytes = bytes;
+            _lastArtHash = ShortSha256(bytes);
         }
         catch
         {
-            return string.Empty;
+            _lastArtHash = string.Empty;
+            _lastArtBytes = null;
         }
         finally
         {
@@ -112,7 +134,7 @@ internal static class MediaBridge
 
     private static string EmptySnapshotJson()
     {
-        return "{\"ok\":true,\"hasSession\":false,\"status\":\"stopped\",\"title\":\"\",\"artist\":\"\",\"album\":\"\",\"app\":\"\",\"positionSec\":0,\"durationSec\":0,\"artwork\":\"\",\"canPlayPause\":true,\"canNext\":true,\"canPrevious\":true}";
+        return "{\"ok\":true,\"hasSession\":false,\"status\":\"stopped\",\"title\":\"\",\"artist\":\"\",\"album\":\"\",\"app\":\"\",\"positionSec\":0,\"durationSec\":0,\"artworkHash\":\"\",\"artworkMime\":\"\",\"canPlayPause\":true,\"canNext\":true,\"canPrevious\":true}";
     }
 
     private static string GetSnapshotJson(bool includeArt)
@@ -155,17 +177,20 @@ internal static class MediaBridge
             double dur = timeline != null ? Math.Round(timeline.EndTime.TotalSeconds, 1) : 0.0;
 
             string artKey = app + "|" + title + "|" + artist + "|" + album;
-            string artwork = string.Empty;
             if (includeArt && props != null)
             {
-                artwork = ReadArtworkDataUrl(props, artKey);
+                RefreshArtwork(props, artKey);
             }
-            else if (artKey == _lastArtKey)
+            else if (artKey != _lastArtKey)
             {
-                artwork = _lastArtData;
+                _lastArtHash = string.Empty;
+                _lastArtBytes = null;
             }
 
-            var sb = new StringBuilder(artwork.Length + 384);
+            string artHash = (artKey == _lastArtKey) ? _lastArtHash : string.Empty;
+            string artMime = (artKey == _lastArtKey && artHash.Length > 0) ? _lastArtMime : string.Empty;
+
+            var sb = new StringBuilder(384);
             sb.Append("{\"ok\":true,\"hasSession\":true");
             sb.Append(",\"status\":\"").Append(status).Append('"');
             sb.Append(",\"title\":\"").Append(EscapeJson(title)).Append('"');
@@ -174,7 +199,8 @@ internal static class MediaBridge
             sb.Append(",\"app\":\"").Append(EscapeJson(app)).Append('"');
             sb.Append(",\"positionSec\":").Append(pos.ToString(CultureInfo.InvariantCulture));
             sb.Append(",\"durationSec\":").Append(dur.ToString(CultureInfo.InvariantCulture));
-            sb.Append(",\"artwork\":\"").Append(EscapeJson(artwork)).Append('"');
+            sb.Append(",\"artworkHash\":\"").Append(EscapeJson(artHash)).Append('"');
+            sb.Append(",\"artworkMime\":\"").Append(EscapeJson(artMime)).Append('"');
             sb.Append(",\"canPlayPause\":").Append(canPlayPause ? "true" : "false");
             sb.Append(",\"canNext\":").Append(canNext ? "true" : "false");
             sb.Append(",\"canPrevious\":").Append(canPrevious ? "true" : "false");
@@ -187,8 +213,27 @@ internal static class MediaBridge
         }
     }
 
+    private static string GetArtworkJson(string requestedHash)
+    {
+        if (_lastArtBytes == null || _lastArtBytes.Length == 0 || string.IsNullOrEmpty(_lastArtHash))
+        {
+            return "{\"ok\":false,\"error\":\"no_artwork\"}";
+        }
+        if (!string.IsNullOrEmpty(requestedHash) && !string.Equals(requestedHash, _lastArtHash, StringComparison.OrdinalIgnoreCase))
+        {
+            return "{\"ok\":false,\"error\":\"hash_mismatch\"}";
+        }
+        var sb = new StringBuilder((_lastArtBytes.Length * 4) / 3 + 128);
+        sb.Append("{\"ok\":true,\"hash\":\"").Append(EscapeJson(_lastArtHash)).Append('"');
+        sb.Append(",\"mime\":\"").Append(EscapeJson(_lastArtMime)).Append('"');
+        sb.Append(",\"data\":\"").Append(Convert.ToBase64String(_lastArtBytes)).Append("\"}");
+        return sb.ToString();
+    }
+
     private static string ExecuteCommand(string cmd, string arg)
     {
+        if (cmd == "getart") return GetArtworkJson(arg);
+
         var session = GetSession();
         if (session == null) return "{\"ok\":false,\"fallback\":true,\"error\":\"no_session\"}";
 
@@ -245,16 +290,25 @@ internal static class MediaBridge
             if (trimmed.Length == 0) continue;
             if (trimmed.Equals("exit", StringComparison.OrdinalIgnoreCase)) break;
 
+            string reqId = string.Empty;
             string[] parts = trimmed.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-            string verb = parts[0].ToLowerInvariant();
-            string arg = parts.Length >= 2 ? parts[1] : string.Empty;
+            int idx = 0;
+            long parsedId;
+            if (parts.Length >= 2 && long.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedId))
+            {
+                reqId = parsedId.ToString(CultureInfo.InvariantCulture);
+                idx = 1;
+            }
+
+            string verb = parts[idx].ToLowerInvariant();
+            string arg = parts.Length > idx + 1 ? parts[idx + 1] : string.Empty;
 
             string output;
             if (verb == "status") output = GetSnapshotJson(true);
             else if (verb == "quick") output = GetSnapshotJson(false);
             else output = ExecuteCommand(verb, arg);
 
-            Console.Out.WriteLine(output);
+            Console.Out.WriteLine(AttachId(output, reqId));
             Console.Out.Flush();
         }
         return 0;

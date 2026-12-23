@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -18,6 +19,8 @@ const EMPTY_MEDIA = {
   app: '',
   positionSec: 0,
   durationSec: 0,
+  artworkHash: '',
+  artworkUrl: '',
   artwork: '',
   canPlayPause: true,
   canNext: true,
@@ -44,8 +47,9 @@ class MediaService {
   constructor() {
     this.proc = null;
     this.rl = null;
-    this.queue = [];
-    this.inFlight = null;
+    this.nextId = 1;
+    this.pending = new Map(); // id -> { resolve, timer }
+    this.artworkCache = new Map(); // hash -> { buffer, mime }
     this.lastSnapshot = { ...EMPTY_MEDIA, appLabel: '' };
   }
 
@@ -63,31 +67,27 @@ class MediaService {
     this.rl = readline.createInterface({ input: this.proc.stdout });
 
     this.rl.on('line', (line) => {
-      const current = this.inFlight;
-      this.inFlight = null;
-      if (current) {
-        clearTimeout(current.timer);
-        try {
-          current.resolve(JSON.parse(line));
-        } catch {
-          current.resolve({ ok: false, error: 'bad_json' });
-        }
+      let parsed;
+      try {
+        parsed = JSON.parse(line);
+      } catch {
+        return;
       }
-      this.flush();
+      if (parsed && typeof parsed.id === 'number' && this.pending.has(parsed.id)) {
+        const entry = this.pending.get(parsed.id);
+        this.pending.delete(parsed.id);
+        clearTimeout(entry.timer);
+        entry.resolve(parsed);
+      }
     });
 
     this.proc.on('exit', () => {
       this.proc = null;
-      if (this.inFlight) {
-        clearTimeout(this.inFlight.timer);
-        this.inFlight.resolve({ ok: false, error: 'bridge_exited' });
-        this.inFlight = null;
+      for (const entry of this.pending.values()) {
+        clearTimeout(entry.timer);
+        entry.resolve({ ok: false, fallback: true, error: 'bridge_exited' });
       }
-      while (this.queue.length > 0) {
-        const job = this.queue.shift();
-        clearTimeout(job.timer);
-        job.resolve({ ok: false, error: 'bridge_exited' });
-      }
+      this.pending.clear();
     });
   }
 
@@ -96,30 +96,46 @@ class MediaService {
     if (!this.proc?.stdin.writable) {
       return Promise.resolve({ ok: false, fallback: true, error: 'bridge_unavailable' });
     }
+    const id = this.nextId++;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
-        if (this.inFlight && this.inFlight.resolve === resolve) {
-          this.inFlight = null;
-          this.flush();
+        if (this.pending.has(id)) {
+          this.pending.delete(id);
+          resolve({ ok: false, fallback: true, error: 'timeout' });
         }
-        resolve({ ok: false, fallback: true, error: 'timeout' });
       }, timeoutMs);
-      this.queue.push({ command, resolve, timer });
-      this.flush();
+      this.pending.set(id, { resolve, timer });
+      try {
+        this.proc.stdin.write(`${id} ${command}\n`);
+      } catch {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        resolve({ ok: false, fallback: true, error: 'write_failed' });
+      }
     });
   }
 
-  flush() {
-    if (this.inFlight || this.queue.length === 0 || !this.proc?.stdin.writable) return;
-    const job = this.queue.shift();
-    this.inFlight = job;
-    try {
-      this.proc.stdin.write(`${job.command}\n`);
-    } catch {
-      clearTimeout(job.timer);
-      this.inFlight = null;
-      job.resolve({ ok: false, fallback: true, error: 'write_failed' });
+  cacheArtwork(hash, mime, buffer) {
+    if (!hash || !buffer || buffer.length === 0) return;
+    if (this.artworkCache.size >= 12) {
+      const oldest = this.artworkCache.keys().next().value;
+      if (oldest) this.artworkCache.delete(oldest);
     }
+    this.artworkCache.set(hash, { buffer, mime: mime || 'image/jpeg' });
+  }
+
+  async getArtwork(hash) {
+    const clean = String(hash || '').trim().toLowerCase();
+    if (!/^[a-f0-9]{8,64}$/.test(clean)) return null;
+    if (this.artworkCache.has(clean)) {
+      return this.artworkCache.get(clean);
+    }
+    const res = await this.send(`getart ${clean}`, 4500);
+    if (!res?.ok || !res.data) return null;
+    const buffer = Buffer.from(res.data, 'base64');
+    const mime = res.mime || 'image/jpeg';
+    this.cacheArtwork(clean, mime, buffer);
+    return { buffer, mime };
   }
 
   async getSnapshot(includeArt = true) {
@@ -127,10 +143,38 @@ class MediaService {
     if (!res || !res.ok) {
       return this.lastSnapshot;
     }
+
+    let artworkHash = typeof res.artworkHash === 'string' ? res.artworkHash : '';
+
+    // Compatibility with legacy media-bridge.ps1 returning base64 data URL directly
+    if (!artworkHash && typeof res.artwork === 'string' && res.artwork.startsWith('data:')) {
+      const m = res.artwork.match(/^data:([^;]+);base64,(.+)$/);
+      if (m) {
+        const buffer = Buffer.from(m[2], 'base64');
+        artworkHash = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 16);
+        this.cacheArtwork(artworkHash, m[1], buffer);
+      }
+    }
+
+    const artworkUrl = artworkHash ? `/api/devices/laptop/media/artwork/${artworkHash}` : '';
     const merged = {
       ...EMPTY_MEDIA,
-      ...res,
+      hasSession: Boolean(res.hasSession),
+      status: res.status || 'stopped',
+      title: res.title || '',
+      artist: res.artist || '',
+      album: res.album || '',
+      app: res.app || '',
       appLabel: friendlyAppName(res.app),
+      positionSec: Number(res.positionSec) || 0,
+      durationSec: Number(res.durationSec) || 0,
+      artworkHash,
+      artworkUrl,
+      // Never re-send raw base64 blobs over periodic WebSocket state frames!
+      artwork: artworkUrl,
+      canPlayPause: res.canPlayPause !== false,
+      canNext: res.canNext !== false,
+      canPrevious: res.canPrevious !== false,
     };
     this.lastSnapshot = merged;
     return merged;

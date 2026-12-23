@@ -21,7 +21,7 @@ import {
   saveKnownEndpoints,
   saveManualEndpoint,
 } from '../services/connectionManager';
-import type { ConnectionEndpoint, HandoffEvent, SessionInfo, UnifiedState } from '../types';
+import type { AlertEvent, ConnectionEndpoint, HandoffEvent, SessionInfo, UnifiedState } from '../types';
 
 export interface ToastMessage {
   id: number;
@@ -69,7 +69,6 @@ export function useUnifiedStore() {
   const [handoff, setHandoff] = useState<HandoffEvent | null>(null);
   const [pingFlash, setPingFlash] = useState(false);
 
-  // Local-first multi-transport fallback state
   const [endpoints, setEndpoints] = useState<ConnectionEndpoint[]>(() => loadKnownEndpoints());
   const [activeEndpoint, setActiveEndpoint] = useState<ConnectionEndpoint>(() => inferOriginEndpoint());
   const [blockedLocalEndpoints, setBlockedLocalEndpoints] = useState<ConnectionEndpoint[]>([]);
@@ -79,6 +78,7 @@ export function useUnifiedStore() {
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimer = useRef<number | null>(null);
+  const wsBackoffMsRef = useRef(1000);
   const offlineRetryTimer = useRef<number | null>(null);
   const backoffMsRef = useRef(1000);
   const toastSeq = useRef(0);
@@ -152,7 +152,6 @@ export function useUnifiedStore() {
           const onLocalhost = isLocalhostOrigin();
           if (!pinned) {
             if (onLocalhost) {
-              // Never auto-switch a host localhost tab to a LAN IP (that drops host auto-trust).
               const localOrigin = results.find((e) => e.url === window.location.origin && e.reachable);
               if (localOrigin) {
                 switchToEndpoint(localOrigin, false, false);
@@ -197,6 +196,34 @@ export function useUnifiedStore() {
     [probeAndSwitch, showToast, switchToEndpoint]
   );
 
+  const switchHostProfile = useCallback(
+    async (url: string, token: string) => {
+      const clean = url.trim().replace(/\/+$/, '');
+      setStoredToken(token);
+      setManualEndpoint(clean);
+      saveManualEndpoint(clean);
+      const ep = inferOriginEndpoint(clean);
+      setApiBase(clean);
+      setActiveEndpoint(ep);
+      setEndpointVersion((v) => v + 1);
+      try {
+        const info = await api.getSession();
+        setSession(info);
+        setServerReachable(true);
+        if (info.authenticated) {
+          const res = await api.getState();
+          setState(res.state);
+          syncEndpointsFromState(res.state);
+        }
+        showToast(`Switched host to ${info.laptopName || ep.host}`, 'success');
+      } catch {
+        setServerReachable(false);
+        showToast(`Could not reach ${ep.host}`, 'error');
+      }
+    },
+    [showToast, syncEndpointsFromState]
+  );
+
   const checkSession = useCallback(async () => {
     try {
       const info = await api.getSession();
@@ -237,7 +264,6 @@ export function useUnifiedStore() {
     }
   }, [syncEndpointsFromState]);
 
-  // Honor saved manual endpoint on initial boot (if reachable)
   useEffect(() => {
     const pinned = loadManualEndpoint();
     if (pinned) {
@@ -247,11 +273,11 @@ export function useUnifiedStore() {
     }
   }, []);
 
-  // Track browser online / offline events cleanly
   useEffect(() => {
     const onOnline = () => {
       setBrowserOnline(true);
       backoffMsRef.current = 1000;
+      wsBackoffMsRef.current = 1000;
       probeAndSwitch(true, true).then(() => checkSession());
     };
     const onOffline = () => {
@@ -267,7 +293,6 @@ export function useUnifiedStore() {
     };
   }, [checkSession, probeAndSwitch]);
 
-  // Auto-pair if launched via QR link (?pair=...)
   useEffect(() => {
     let active = true;
     (async () => {
@@ -296,7 +321,6 @@ export function useUnifiedStore() {
     };
   }, [checkSession, showToast]);
 
-  // Exponential-backoff local-first failover retry when unreachable (never queues commands)
   useEffect(() => {
     if (serverReachable && browserOnline) {
       if (offlineRetryTimer.current) {
@@ -333,7 +357,6 @@ export function useUnifiedStore() {
     };
   }, [serverReachable, browserOnline, checkSession, probeAndSwitch]);
 
-  // Slow-relay detector: if connected over a remote relay and latency spikes, probe local Wi-Fi / Bluetooth tether
   useEffect(() => {
     if (!session?.authenticated || !serverReachable) return;
     if (activeEndpoint.transport !== 'relay' || manualEndpoint) return;
@@ -351,7 +374,6 @@ export function useUnifiedStore() {
     return () => window.clearInterval(id);
   }, [session?.authenticated, serverReachable, activeEndpoint.transport, manualEndpoint, probeAndSwitch, checkSession]);
 
-  // Refresh state & prefer local transport when returning to foreground (crucial on iOS standalone)
   useEffect(() => {
     const onVis = () => {
       if (document.visibilityState === 'visible') {
@@ -366,7 +388,8 @@ export function useUnifiedStore() {
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [checkSession, probeAndSwitch]);
 
-  // WebSocket live state sync bound to active winning endpoint
+  // WebSocket live state sync — NO token in query string!
+  // Uses first-frame { type: 'auth', ... } handshake + jittered exponential backoff reconnect.
   useEffect(() => {
     if (!session?.authenticated) return;
 
@@ -374,53 +397,59 @@ export function useUnifiedStore() {
     const connect = () => {
       if (cancelled) return;
       const wsBase = getWsBase();
-      const token = getStoredToken();
-      const params = new URLSearchParams({
-        token,
-        deviceId: localDeviceId.current,
-        name: getLocalDeviceName(),
-        type: localDeviceMeta.current.type,
-      });
-      const ws = new WebSocket(`${wsBase}/ws?${params.toString()}`);
+      const ws = new WebSocket(`${wsBase}/ws`);
       wsRef.current = ws;
 
       ws.onopen = () => {
-        setWsConnected(true);
-        setServerReachable(true);
-        backoffMsRef.current = 1000;
+        wsBackoffMsRef.current = 1000;
+        const token = getStoredToken();
+        const sendAuth = (battery: { percent: number; charging: boolean } | null = null) => {
+          if (ws.readyState !== WebSocket.OPEN) return;
+          ws.send(
+            JSON.stringify({
+              type: 'auth',
+              token,
+              deviceId: localDeviceId.current,
+              name: getLocalDeviceName(),
+              deviceType: localDeviceMeta.current.type,
+              battery,
+            })
+          );
+          setWsConnected(true);
+          setServerReachable(true);
+        };
+
         const nav = navigator as Navigator & { getBattery?: () => Promise<{ level: number; charging: boolean }> };
         if (nav.getBattery) {
           nav
             .getBattery()
-            .then((b) => {
-              if (ws.readyState === WebSocket.OPEN) {
-                ws.send(
-                  JSON.stringify({
-                    type: 'presence',
-                    name: getLocalDeviceName(),
-                    deviceType: localDeviceMeta.current.type,
-                    battery: { percent: Math.round(b.level * 100), charging: b.charging },
-                  })
-                );
-              }
-            })
-            .catch(() => {});
+            .then((b) => sendAuth({ percent: Math.round(b.level * 100), charging: b.charging }))
+            .catch(() => sendAuth(null));
+        } else {
+          sendAuth(null);
         }
       };
 
       ws.onmessage = (evt) => {
         try {
           const msg = JSON.parse(String(evt.data));
-          if (msg.type === 'state' && msg.payload) {
+          if (msg.type === 'auth_ok') {
+            setWsConnected(true);
+            setServerReachable(true);
+          } else if (msg.type === 'state' && msg.payload) {
             setState(msg.payload);
             syncEndpointsFromState(msg.payload);
             setServerReachable(true);
           } else if (msg.type === 'media' && msg.payload) {
             setState((prev) => (prev ? { ...prev, media: msg.payload } : prev));
+          } else if (msg.type === 'alert' && msg.payload) {
+            const alert = msg.payload as AlertEvent;
+            showToast(alert.text || alert.title, alert.level === 'warn' ? 'error' : 'info');
+            playChime();
           } else if (msg.type === 'revoked') {
             setStoredToken('');
             setSession((prev) => (prev ? { ...prev, authenticated: false } : null));
-            showToast('This device was unpaired from the laptop.', 'error');
+            showToast(msg.error || 'This device was unpaired from the laptop.', 'error');
           } else if (msg.type === 'handoff' && msg.payload) {
             const ev: HandoffEvent = msg.payload;
             const matches =
@@ -448,7 +477,10 @@ export function useUnifiedStore() {
         setWsConnected(false);
         if (!cancelled) {
           refreshState();
-          reconnectTimer.current = window.setTimeout(connect, 2400);
+          const base = wsBackoffMsRef.current;
+          const jitter = Math.round(Math.random() * 450);
+          wsBackoffMsRef.current = Math.min(15000, Math.round(base * 1.8));
+          reconnectTimer.current = window.setTimeout(connect, base + jitter);
         }
       };
     };
@@ -475,9 +507,14 @@ export function useUnifiedStore() {
     }
   }, []);
 
-  // Strictly drop live input commands when disconnected — never queue/replay
   const sendMouse = useCallback(
-    (payload: { action: 'move' | 'click' | 'down' | 'up' | 'scroll'; dx?: number; dy?: number; button?: 'left' | 'right' | 'middle' }) => {
+    (payload: {
+      action: 'move' | 'click' | 'down' | 'up' | 'scroll' | 'hscroll' | 'zoom';
+      dx?: number;
+      dy?: number;
+      delta?: number;
+      button?: 'left' | 'right' | 'middle';
+    }) => {
       if (wsRef.current?.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({ type: 'mouse', ...payload }));
       }
@@ -486,7 +523,7 @@ export function useUnifiedStore() {
   );
 
   const sendKeyboard = useCallback(
-    (payload: { action: 'text'; text: string } | { action: 'key'; key: string }) => {
+    (payload: { action: 'text'; text: string } | { action: 'key'; key: string } | { action: 'macro'; combo: string }) => {
       if (wsRef.current?.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({ type: 'keyboard', ...payload }));
       }
@@ -528,6 +565,7 @@ export function useUnifiedStore() {
       probing,
       probeAndSwitch,
       selectEndpoint,
+      switchHostProfile,
     },
     showToast,
     checkSession,

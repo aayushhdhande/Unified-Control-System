@@ -1,32 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Bell,
-  Check,
-  Clock,
   Copy,
   ExternalLink,
-  Film,
-  Gamepad2,
-  Globe,
-  Grid2x2,
   Home,
-  Laptop,
-  LayoutGrid,
   Lock,
-  MonitorOff,
-  Moon,
-  MousePointer2,
-  Music,
-  Pencil,
-  Plus,
-  Power,
   QrCode,
   Settings,
   Smartphone,
-  Sparkles,
-  Sun,
-  Tablet,
-  VolumeX,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -36,8 +17,8 @@ import { usePwa } from './hooks/usePwa';
 import type { CompanionDevice, NavTab, PowerAction, SceneItem, ThemeId } from './types';
 import { Wallpaper } from './components/Wallpaper';
 import { SetupScreen } from './components/SetupScreen';
-import { DeviceTile } from './components/DeviceTile';
-import { NowPlayingCard } from './components/NowPlayingCard';
+import { HomeView } from './components/HomeView';
+import { GoodNightSplash, LoadingShell, OfflineGate, ToastStack, UpdateBanner } from './components/StatusViews';
 import { DisplaySheet, PowerSheet, ScreenSleepSheet, SpacesSheet } from './components/HomeSheets';
 import { CompanionModal, LaptopModal } from './components/DeviceModal';
 import { DevicesView } from './components/DevicesView';
@@ -45,22 +26,7 @@ import { SettingsView } from './components/SettingsView';
 import type { AppearanceMode } from './components/SettingsView';
 import { SceneBuilderModal } from './components/SceneBuilderModal';
 import { CloseAllConfirmModal, HostPairModal, PendingPowerBanner, PowerConfirmModal } from './components/PowerConfirmPairBridge';
-import { getMutedSceneColor, isLowBattery, triggerHapticTick } from './utils/color';
-
-function SceneIcon({ name }: { name: string }) {
-  const props = { size: 17, strokeWidth: 1.85 };
-  if (name === 'film') return <Film {...props} />;
-  if (name === 'volume-x') return <VolumeX {...props} />;
-  if (name === 'lock') return <Lock {...props} />;
-  if (name === 'moon') return <Moon {...props} />;
-  if (name === 'clock') return <Clock {...props} />;
-  if (name === 'gamepad') return <Gamepad2 {...props} />;
-  if (name === 'power') return <Power {...props} />;
-  if (name === 'globe') return <Globe {...props} />;
-  if (name === 'music') return <Music {...props} />;
-  if (name === 'monitor-off') return <MonitorOff {...props} />;
-  return <Sparkles {...props} />;
-}
+import { triggerHapticTick } from './utils/color';
 
 export function App() {
   const {
@@ -135,7 +101,6 @@ export function App() {
     document.title = title;
   }, [state?.config.homeName, session?.homeName]);
 
-  // Remove old inline SW registration — handled safely by usePwa() after load
   const shortcutHandledRef = useState<{ done: boolean }>({ done: false })[0];
 
   // Safely apply manifest app shortcut deep links (?shortcut=trackpad|apps) once authenticated
@@ -261,52 +226,18 @@ export function App() {
   };
 
   if (loading) {
-    return (
-      <>
-        <Wallpaper theme={theme} />
-        <div className="app-shell loading-shell" aria-busy="true" aria-label="Loading room controller">
-          <div className="skeleton-line skeleton-title" />
-          <div className="skeleton-line skeleton-sub" />
-          <div className="skeleton-grid-2" style={{ marginTop: 28 }}>
-            <div className="skeleton-capsule" />
-            <div className="skeleton-capsule" />
-            <div className="skeleton-capsule" />
-            <div className="skeleton-capsule" />
-          </div>
-          <div className="skeleton-grid-2" style={{ marginTop: 28 }}>
-            <div className="skeleton-tile" />
-            <div className="skeleton-tile" />
-          </div>
-          <div className="skeleton-media" style={{ marginTop: 28 }} />
-        </div>
-      </>
-    );
+    return <LoadingShell theme={theme} />;
   }
 
   if (!session) {
     if (isOffline) {
       return (
-        <>
-          <Wallpaper theme={theme} />
-          <div className="pair-gate">
-            <div className="pair-card stack-md offline-card">
-              <div className="offline-icon-disc" aria-hidden="true">
-                <WifiOff size={26} strokeWidth={1.75} />
-              </div>
-              <div className="stack-sm" style={{ gap: 6 }}>
-                <h1 className="modal-title" style={{ fontSize: 22 }}>
-                  Can&apos;t reach your room
-                </h1>
-                <p className="muted" style={{ margin: 0, lineHeight: 1.5 }}>
-                  Checking direct Wi-Fi, Bluetooth/Hotspot tether, and saved addresses automatically.
-                </p>
-              </div>
-              <button type="button" className="pill-btn primary" onClick={checkSession}>
-                Retry
-              </button>
-            </div>
-          </div>
-        </>
+        <OfflineGate
+          theme={theme}
+          title="Can't reach your room"
+          message="Checking direct Wi-Fi, Bluetooth/Hotspot tether, and saved addresses automatically."
+          onRetry={checkSession}
+        />
       );
     }
     return (
@@ -320,27 +251,12 @@ export function App() {
   if (!session.authenticated) {
     if (isOffline) {
       return (
-        <>
-          <Wallpaper theme={theme} />
-          <div className="pair-gate">
-            <div className="pair-card stack-md offline-card">
-              <div className="offline-icon-disc" aria-hidden="true">
-                <WifiOff size={26} strokeWidth={1.75} />
-              </div>
-              <div className="stack-sm" style={{ gap: 6 }}>
-                <h1 className="modal-title" style={{ fontSize: 22 }}>
-                  Can&apos;t reach {session.homeName || 'your room'}
-                </h1>
-                <p className="muted" style={{ margin: 0, lineHeight: 1.5 }}>
-                  Checking direct Wi-Fi, Bluetooth/Hotspot tether, and saved addresses automatically.
-                </p>
-              </div>
-              <button type="button" className="pill-btn primary" onClick={checkSession}>
-                Retry
-              </button>
-            </div>
-          </div>
-        </>
+        <OfflineGate
+          theme={theme}
+          title={`Can't reach ${session.homeName || 'your room'}`}
+          message="Checking direct Wi-Fi, Bluetooth/Hotspot tether, and saved addresses automatically."
+          onRetry={checkSession}
+        />
       );
     }
     return (
@@ -360,25 +276,12 @@ export function App() {
 
   if (!state) {
     return (
-      <>
-        <Wallpaper theme={theme} />
-        <div className="pair-gate">
-          <div className="pair-card stack-md offline-card">
-            <div className="offline-icon-disc" aria-hidden="true">
-              <WifiOff size={26} strokeWidth={1.75} />
-            </div>
-            <div className="stack-sm" style={{ gap: 6 }}>
-              <h2 className="modal-title" style={{ fontSize: 22 }}>Laptop unreachable</h2>
-              <p className="muted" style={{ margin: 0, lineHeight: 1.5 }}>
-                Make sure your laptop is awake on the same Wi-Fi and the server is running. Retrying automatically.
-              </p>
-            </div>
-            <button type="button" className="pill-btn primary" onClick={checkSession}>
-              Retry
-            </button>
-          </div>
-        </div>
-      </>
+      <OfflineGate
+        theme={theme}
+        title="Laptop unreachable"
+        message="Make sure your laptop is awake on the same Wi-Fi and the server is running. Retrying automatically."
+        onRetry={checkSession}
+      />
     );
   }
 
@@ -387,13 +290,7 @@ export function App() {
     return (
       <>
         <Wallpaper theme={theme} />
-        <div className="toast-stack" aria-live="polite">
-          {toasts.map((t) => (
-            <div key={t.id} className={`toast ${t.kind}`}>
-              {t.text}
-            </div>
-          ))}
-        </div>
+        <ToastStack toasts={toasts} />
         <SetupScreen
           detectedHostname={state.config.detectedHostname || state.telemetry.hostname || state.config.laptopDevice.name}
           onComplete={refreshState}
@@ -405,10 +302,6 @@ export function App() {
 
   const { config, telemetry, media, presence } = state;
   const battery = telemetry.battery;
-  const batteryLow = isLowBattery(battery.percent, battery.charging);
-  const desktopCount = Math.max(1, telemetry.desktops?.count || 1);
-  const desktopCurrent = telemetry.desktops?.current || 1;
-  const favCount = Array.isArray(config.favoriteAppIds) ? config.favoriteAppIds.length : 0;
 
   const isBusyForUpdate = Boolean(
     openTrackpadOnMount ||
@@ -427,7 +320,13 @@ export function App() {
     summaryParts.push('Offline · Laptop unreachable');
   } else if (!wsConnected) {
     summaryParts.push('Reconnecting to laptop');
-  } else if (connection.activeEndpoint.transport === 'bluetooth' || connection.activeEndpoint.transport === 'hotspot' || connection.activeEndpoint.transport === 'usb' || connection.activeEndpoint.transport === 'relay' || connection.mode === 'fallback') {
+  } else if (
+    connection.activeEndpoint.transport === 'bluetooth' ||
+    connection.activeEndpoint.transport === 'hotspot' ||
+    connection.activeEndpoint.transport === 'usb' ||
+    connection.activeEndpoint.transport === 'relay' ||
+    connection.mode === 'fallback'
+  ) {
     summaryParts.push(`${connection.activeEndpoint.label} · Laptop online`);
   } else {
     summaryParts.push('Laptop online');
@@ -446,10 +345,6 @@ export function App() {
   }
   const summaryLine = summaryParts.join(' · ');
 
-  const companion: CompanionDevice | null = config.companionDevices[0] || null;
-  const companionLive = companion ? presence.find((p) => p.type === companion.type) : undefined;
-  const CompanionIcon = companion?.type === 'ipad' ? Tablet : Smartphone;
-
   const pendingShutdownScene =
     telemetry.pendingPower?.action === 'shutdown'
       ? config.scenes.find((s) => s.actions.some((a) => a.type === 'power' && a.command === 'shutdown'))?.id
@@ -460,28 +355,10 @@ export function App() {
       <Wallpaper theme={theme} />
       {pingFlash && <div className="ping-flash" aria-hidden="true" />}
 
-      {/* Toasts */}
-      <div className="toast-stack" aria-live="polite">
-        {toasts.map((t) => (
-          <div key={t.id} className={`toast ${t.kind}`}>
-            {t.text}
-          </div>
-        ))}
-      </div>
+      <ToastStack toasts={toasts} />
 
-      {/* Non-blocking SW Update Banner (never interrupts trackpad, sliders, scenes, or confirmations) */}
       {pwa.updateAvailable && !isBusyForUpdate && (
-        <div className="update-banner" role="status" aria-live="polite">
-          <span className="update-banner-text">Update available</span>
-          <div className="update-banner-actions">
-            <button type="button" className="update-btn-quiet" onClick={pwa.dismissUpdate}>
-              Later
-            </button>
-            <button type="button" className="update-btn-primary" onClick={pwa.applyUpdate}>
-              Reload
-            </button>
-          </div>
-        </div>
+        <UpdateBanner onDismiss={pwa.dismissUpdate} onApply={pwa.applyUpdate} />
       )}
 
       {!laptopModalTab && (
@@ -541,7 +418,6 @@ export function App() {
               </div>
             </header>
 
-            {/* Offline Unreachable Strip (disables controls instead of pretending stale state is live) */}
             {isOffline && (
               <div className="offline-banner" role="alert">
                 <div className="row" style={{ gap: 10, minWidth: 0 }}>
@@ -554,13 +430,11 @@ export function App() {
               </div>
             )}
 
-            {/* Active Shutdown / Restart Countdown */}
             <PendingPowerBanner
               pending={telemetry.pendingPower}
               onAbort={() => executePower('abort')}
             />
 
-            {/* Incoming Cross-Device Handoff */}
             {handoff && (
               <div className="handoff-banner">
                 <div className="row" style={{ minWidth: 0, flex: 1 }}>
@@ -608,262 +482,38 @@ export function App() {
               </div>
             )}
 
-            {/* HOME VIEW */}
             {tab === 'home' && (
-              <div className={`view-fade ${isOffline ? 'controls-offline' : ''}`} aria-disabled={isOffline || undefined}>
-                {/* 2. Scenes */}
-                <section className="home-section" aria-labelledby="section-scenes">
-                  <div className="section-header">
-                    <h2 id="section-scenes" className="section-title">Scenes</h2>
-                    <div className="section-actions">
-                      <button
-                        type="button"
-                        className={`section-text-btn ${editingScenesMode ? 'is-active' : ''}`}
-                        onClick={() => setEditingScenesMode((v) => !v)}
-                        aria-pressed={editingScenesMode}
-                      >
-                        {editingScenesMode ? 'Done' : 'Edit'}
-                      </button>
-                      <button
-                        type="button"
-                        className="section-plus-btn"
-                        onClick={() => {
-                          setEditingScene(null);
-                          setSceneBuilderOpen(true);
-                        }}
-                        aria-label="Add new scene"
-                        title="Add Scene"
-                      >
-                        <Plus size={18} strokeWidth={2} />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="scene-grid">
-                    {config.scenes.map((scene) => {
-                      const isRunning = runningSceneId === scene.id;
-                      const isActive =
-                        !editingScenesMode && (activeSceneId === scene.id || pendingShutdownScene === scene.id);
-                      const accent = getMutedSceneColor(scene);
-                      return (
-                        <button
-                          key={scene.id}
-                          type="button"
-                          className={`scene-capsule ${isActive ? 'is-active' : ''} ${isRunning ? 'is-running' : ''} ${editingScenesMode ? 'is-editing' : ''}`}
-                          aria-pressed={editingScenesMode ? undefined : isActive}
-                          onClick={() => {
-                            if (editingScenesMode) {
-                              setEditingScene(scene);
-                              setSceneBuilderOpen(true);
-                            } else {
-                              handleScene(scene);
-                            }
-                          }}
-                        >
-                          <span className="scene-disc" style={{ background: accent }}>
-                            <SceneIcon name={scene.icon} />
-                          </span>
-                          <span className="scene-capsule-name">{scene.name}</span>
-                          {editingScenesMode ? (
-                            <Pencil size={14} strokeWidth={1.85} className="scene-trailing-icon" aria-hidden="true" />
-                          ) : isActive ? (
-                            <Check size={15} strokeWidth={2.2} className="scene-trailing-icon" aria-hidden="true" />
-                          ) : null}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-
-                {/* 3. Devices */}
-                <section className="home-section" aria-labelledby="section-devices">
-                  <div className="section-header">
-                    <h2 id="section-devices" className="section-title">Devices</h2>
-                    <button type="button" className="section-text-btn" onClick={() => setTab('devices')}>
-                      Manage
-                    </button>
-                  </div>
-
-                  <div className="home-tile-grid">
-                    <DeviceTile
-                      active={wsConnected}
-                      offline={!wsConnected}
-                      warning={wsConnected && batteryLow}
-                      title={config.laptopDevice.name}
-                      subtitle={
-                        !wsConnected
-                          ? 'Reconnecting…'
-                          : battery.hasBattery && battery.percent !== null
-                            ? battery.charging
-                              ? `${battery.percent}% · Charging`
-                              : batteryLow
-                                ? `Low · ${battery.percent}%`
-                                : `Online · ${battery.percent}%`
-                            : 'Online · AC Power'
-                      }
-                      icon={<Laptop size={20} strokeWidth={1.8} />}
-                      iconColor="#4a78b5"
-                      statusDot={!wsConnected ? 'offline' : batteryLow ? 'warn' : 'online'}
-                      onClick={() => openLaptopView('controls')}
-                    />
-
-                    {companion ? (
-                      <DeviceTile
-                        active={Boolean(companionLive)}
-                        title={companion.name}
-                        subtitle={
-                          companionLive
-                            ? companionLive.battery?.percent !== null && companionLive.battery?.percent !== undefined
-                              ? `Battery ${companionLive.battery.percent}%`
-                              : 'Connected'
-                            : companion.statusLabel
-                        }
-                        icon={<CompanionIcon size={20} strokeWidth={1.8} />}
-                        iconColor="#3a88a8"
-                        statusDot={companionLive ? 'online' : 'none'}
-                        statusText={companionLive ? 'Live' : 'Ready'}
-                        onClick={() => setSelectedCompanion(companion)}
-                      />
-                    ) : (
-                      <DeviceTile
-                        title="Pair Device"
-                        subtitle="Connect phone or tablet"
-                        icon={<Smartphone size={20} strokeWidth={1.8} />}
-                        onClick={session.isHost ? () => setPairOpen(true) : () => setTab('devices')}
-                      />
-                    )}
-                  </div>
-
-                  {/* Quick Action Row: Trackpad, Apps, Sleep, Power */}
-                  <div className="quick-action-row" role="group" aria-label="Quick laptop actions">
-                    <button
-                      type="button"
-                      className="quick-action-item"
-                      onClick={() => {
-                        triggerHapticTick();
-                        openLaptopView('controls', true);
-                      }}
-                    >
-                      <span className="quick-action-circle">
-                        <MousePointer2 size={20} strokeWidth={1.75} />
-                      </span>
-                      <span className="quick-action-label">Trackpad</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className="quick-action-item"
-                      onClick={() => {
-                        triggerHapticTick();
-                        openLaptopView('apps', false);
-                      }}
-                    >
-                      <span className="quick-action-circle">
-                        <Grid2x2 size={20} strokeWidth={1.75} />
-                      </span>
-                      <span className="quick-action-label">Apps</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className="quick-action-item"
-                      onClick={() => {
-                        triggerHapticTick();
-                        requestPower('sleep');
-                      }}
-                    >
-                      <span className="quick-action-circle">
-                        <Moon size={20} strokeWidth={1.75} />
-                      </span>
-                      <span className="quick-action-label">Sleep</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className="quick-action-item"
-                      onClick={() => {
-                        triggerHapticTick();
-                        setPowerSheetOpen(true);
-                      }}
-                    >
-                      <span className="quick-action-circle">
-                        <Power size={20} strokeWidth={1.75} />
-                      </span>
-                      <span className="quick-action-label">Power</span>
-                    </button>
-                  </div>
-                </section>
-
-                {/* 4. Now Playing */}
-                <section className="home-section" aria-labelledby="section-media">
-                  <div className="section-header">
-                    <h2 id="section-media" className="section-title">Now Playing</h2>
-                  </div>
-
-                  <NowPlayingCard
-                    media={media}
-                    telemetry={telemetry}
-                    onOpenControls={() => openLaptopView('controls')}
-                    onRefresh={refreshState}
-                    showToast={showToast}
-                  />
-                </section>
-
-                {/* 5. Controls (2x2 accessory tiles) */}
-                <section className="home-section" aria-labelledby="section-controls">
-                  <div className="section-header">
-                    <h2 id="section-controls" className="section-title">Controls</h2>
-                  </div>
-
-                  <div className="home-tile-grid">
-                    <DeviceTile
-                      compact
-                      active={telemetry.brightness.supported && telemetry.brightness.level > 0}
-                      title="Display"
-                      subtitle={
-                        telemetry.brightness.supported
-                          ? `Brightness ${telemetry.brightness.level}%`
-                          : 'Brightness unavailable'
-                      }
-                      icon={<Sun size={19} strokeWidth={1.8} />}
-                      iconColor="#c99438"
-                      levelPct={telemetry.brightness.supported ? telemetry.brightness.level : undefined}
-                      onClick={() => setDisplaySheetOpen(true)}
-                    />
-
-                    <DeviceTile
-                      compact
-                      title="App Deck"
-                      subtitle={favCount > 0 ? `${favCount} favorite${favCount === 1 ? '' : 's'}` : 'Launch apps'}
-                      icon={<Grid2x2 size={19} strokeWidth={1.8} />}
-                      iconColor="#4a78b5"
-                      onClick={() => openLaptopView('apps')}
-                    />
-
-                    <DeviceTile
-                      compact
-                      title="Spaces"
-                      subtitle={`Space ${desktopCurrent} of ${desktopCount}`}
-                      icon={<LayoutGrid size={19} strokeWidth={1.8} />}
-                      iconColor="#3a88a8"
-                      onClick={() => setSpacesSheetOpen(true)}
-                    />
-
-                    <DeviceTile
-                      compact
-                      title="Screen & Sleep"
-                      subtitle={
-                        telemetry.brightness.supported
-                          ? `Screen ${telemetry.brightness.level}%`
-                          : 'Screen off & sleep'
-                      }
-                      icon={<MonitorOff size={19} strokeWidth={1.8} />}
-                      iconColor="#5e64b8"
-                      onClick={() => setScreenSleepSheetOpen(true)}
-                    />
-                  </div>
-                </section>
-              </div>
+              <HomeView
+                state={state}
+                isHost={session.isHost}
+                wsConnected={wsConnected}
+                isOffline={isOffline}
+                runningSceneId={runningSceneId}
+                activeSceneId={activeSceneId}
+                editingScenesMode={editingScenesMode}
+                pendingShutdownScene={pendingShutdownScene}
+                onToggleEditScenes={() => setEditingScenesMode((v) => !v)}
+                onAddScene={() => {
+                  setEditingScene(null);
+                  setSceneBuilderOpen(true);
+                }}
+                onEditScene={(scene) => {
+                  setEditingScene(scene);
+                  setSceneBuilderOpen(true);
+                }}
+                onRunScene={handleScene}
+                onGoDevices={() => setTab('devices')}
+                onOpenLaptop={openLaptopView}
+                onOpenCompanion={setSelectedCompanion}
+                onOpenPair={() => setPairOpen(true)}
+                onRequestPower={requestPower}
+                onOpenPowerSheet={() => setPowerSheetOpen(true)}
+                onOpenDisplaySheet={() => setDisplaySheetOpen(true)}
+                onOpenSpacesSheet={() => setSpacesSheetOpen(true)}
+                onOpenScreenSleepSheet={() => setScreenSleepSheetOpen(true)}
+                onRefresh={refreshState}
+                showToast={showToast}
+              />
             )}
 
             {tab === 'devices' && (
@@ -965,7 +615,7 @@ export function App() {
         onAction={requestPower}
       />
 
-      {/* Full-Page Laptop View (Controls / Apps / System) */}
+      {/* Full-Page Laptop View (Controls / Music / Apps / System) */}
       {laptopModalTab && (
         <LaptopModal
           state={state}
@@ -1033,37 +683,14 @@ export function App() {
       />
 
       {goodNightSplash !== 'hidden' && (
-        <div
-          className={`goodnight-splash ${goodNightSplash === 'leaving' ? 'is-leaving' : ''}`}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Good Night, shutting down laptop"
-        >
-          <div className="goodnight-content">
-            <div className="goodnight-icon-ring" aria-hidden="true">
-              <div className="goodnight-icon-disc">
-                <Moon size={34} strokeWidth={1.65} />
-              </div>
-            </div>
-            <h1 className="goodnight-title">Good Night</h1>
-            <p className="goodnight-subtitle">Shutting down laptop…</p>
-            <div className="goodnight-progress-track" aria-hidden="true">
-              <div className="goodnight-progress-fill" />
-            </div>
-          </div>
-
-          <button
-            type="button"
-            className="goodnight-cancel-btn"
-            onClick={() => {
-              clearGoodNightTimers();
-              setGoodNightSplash('hidden');
-              executePower('abort');
-            }}
-          >
-            Cancel Shutdown
-          </button>
-        </div>
+        <GoodNightSplash
+          phase={goodNightSplash}
+          onCancel={() => {
+            clearGoodNightTimers();
+            setGoodNightSplash('hidden');
+            executePower('abort');
+          }}
+        />
       )}
     </>
   );

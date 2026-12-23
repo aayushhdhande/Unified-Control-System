@@ -7,17 +7,52 @@ import { winControl } from './audio.js';
 
 const ALLOWED_PROTOCOLS = new Set(['http:', 'https:', 'spotify:', 'vscode:', 'ms-settings:', 'steam:', 'discord:', 'slack:', 'notion:']);
 
-const BRAVE_CANDIDATES = [
-  'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
-  'C:\\Program Files (x86)\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
-  process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe') : '',
-].filter(Boolean);
+const BROWSER_CANDIDATES = {
+  brave: {
+    processName: 'brave',
+    label: 'Brave',
+    paths: [
+      'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
+      'C:\\Program Files (x86)\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
+      process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe') : '',
+    ].filter(Boolean),
+  },
+  chrome: {
+    processName: 'chrome',
+    label: 'Google Chrome',
+    paths: [
+      'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+      'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+      process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe') : '',
+    ].filter(Boolean),
+  },
+  edge: {
+    processName: 'msedge',
+    label: 'Microsoft Edge',
+    paths: [
+      'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+      'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    ],
+  },
+  firefox: {
+    processName: 'firefox',
+    label: 'Firefox',
+    paths: [
+      'C:\\Program Files\\Mozilla Firefox\\firefox.exe',
+      'C:\\Program Files (x86)\\Mozilla Firefox\\firefox.exe',
+    ],
+  },
+};
 
-function findBraveExe() {
-  for (const candidate of BRAVE_CANDIDATES) {
-    if (fs.existsSync(candidate)) return candidate;
+function findBrowserExe(browserId) {
+  const entry = BROWSER_CANDIDATES[browserId];
+  if (!entry) return null;
+  for (const candidate of entry.paths) {
+    if (fs.existsSync(candidate)) {
+      return { exe: candidate, processName: entry.processName, label: entry.label };
+    }
   }
-  return '';
+  return null;
 }
 
 const CATEGORY_PATTERNS = [
@@ -328,46 +363,70 @@ class AppsService {
     return cfg.customApps.length < before;
   }
 
-  openInBrave(rawUrl, options = {}) {
+  openUrl(rawUrl, options = {}) {
     const validated = this.validateCustomTarget(rawUrl, 'url');
     if (!validated.ok) return validated;
     const parsed = new URL(validated.target);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return { ok: false, error: 'Only http:// and https:// links can be opened in Brave.' };
+      return { ok: false, error: 'Only http:// and https:// links can be opened in a browser.' };
     }
 
-    const braveExe = findBraveExe();
-    if (!braveExe) {
-      return { ok: false, error: 'Brave Browser executable was not found on this laptop.' };
+    const cfg = configStore.get();
+    const requested = String(options.browser || cfg.preferredBrowser || 'default').toLowerCase();
+    const match = requested !== 'default' ? findBrowserExe(requested) : null;
+
+    if (match) {
+      const args = [];
+      if (match.processName === 'firefox') {
+        if (options.newWindow || options.fullscreen) args.push('-new-window');
+        args.push(validated.target);
+      } else {
+        if (options.newWindow || options.fullscreen) args.push('--new-window');
+        if (options.fullscreen) args.push('--start-fullscreen');
+        args.push(validated.target);
+      }
+      const child = spawn(match.exe, args, {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: false,
+      });
+      child.unref();
+
+      if (options.fullscreen) {
+        const hint = String(options.titleHint || parsed.hostname.split('.')[0] || '').trim();
+        const timer = setTimeout(() => {
+          winControl.ensureFullscreenBrowser(match.processName, hint).catch(() => {});
+        }, 1700);
+        if (timer.unref) timer.unref();
+      }
+      return { ok: true, opened: validated.target, browser: match.label };
     }
 
-    const args = [];
-    if (options.newWindow || options.fullscreen) args.push('--new-window');
-    if (options.fullscreen) args.push('--start-fullscreen');
-    args.push(validated.target);
-
-    const child = spawn(braveExe, args, {
+    // Automatic fallback to the Windows default browser (ShellExecute / explorer.exe)
+    const child = spawn('explorer.exe', [validated.target], {
       detached: true,
       stdio: 'ignore',
       windowsHide: false,
     });
     child.unref();
 
-    // If Brave is already running, Chromium can ignore --start-fullscreen on a new window.
-    // Check after it spawns and press F11 only on that Brave window if needed.
     if (options.fullscreen) {
-      const hint = String(options.titleHint || (parsed.pathname.includes('standbyclock') ? 'standby' : parsed.hostname.split('.')[0]) || '').trim();
+      const hint = String(options.titleHint || parsed.hostname.split('.')[0] || '').trim();
       const timer = setTimeout(() => {
-        winControl.ensureFullscreenBrave(hint).catch(() => {});
+        winControl.ensureFullscreenBrowser('', hint).catch(() => {});
       }, 1700);
       if (timer.unref) timer.unref();
     }
 
-    return { ok: true, opened: validated.target, browser: 'Brave' };
+    return { ok: true, opened: validated.target, browser: 'Default Browser' };
+  }
+
+  openInBrave(rawUrl, options = {}) {
+    return this.openUrl(rawUrl, { ...options, browser: options.browser || 'brave' });
   }
 
   openValidatedUrl(rawUrl) {
-    return this.openInBrave(rawUrl, { newWindow: false, fullscreen: false });
+    return this.openUrl(rawUrl, { newWindow: false, fullscreen: false });
   }
 
   async launchById(appId) {
@@ -391,7 +450,7 @@ class AppsService {
       }
 
       if (custom.kind === 'url') {
-        const res = this.openInBrave(custom.target, { newWindow: false, fullscreen: false });
+        const res = this.openUrl(custom.target, { newWindow: false, fullscreen: false });
         return res.ok ? { ok: true, name: custom.name } : res;
       }
 

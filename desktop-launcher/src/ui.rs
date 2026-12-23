@@ -302,6 +302,8 @@ pub fn desktop_bar_init_script(lan_url: &str, autostart: bool) -> String {
         <button class="ucs-url" id="__ucs_copy_url" title="Copy phone URL">${{LAN_URL}}</button>
       </div>
       <div class="ucs-right">
+        <button class="ucs-btn ucs-hide-sm" id="__ucs_fw" title="Allow LAN and Hotspot ports in Windows Firewall">Firewall</button>
+        <button class="ucs-btn ucs-hide-sm" id="__ucs_update" style="display:none;background:rgba(52,199,89,0.2);color:#6ee790;border-color:rgba(52,199,89,0.38)" title="Download latest release">Update</button>
         <button class="ucs-btn ucs-hide-sm" id="__ucs_autostart"></button>
         <button class="ucs-btn ucs-hide-sm" id="__ucs_browser" title="Open in default browser">Browser</button>
         <button class="ucs-btn" id="__ucs_restart" title="Restart backend server">Restart</button>
@@ -319,10 +321,17 @@ pub fn desktop_bar_init_script(lan_url: &str, autostart: bool) -> String {
     syncAuto();
 
     window.__UCS_SET_AUTOSTART__ = (val) => {{ AUTO_START = Boolean(val); syncAuto(); }};
+    window.__UCS_SET_UPDATE__ = (tag) => {{
+      const el = document.getElementById('__ucs_update');
+      if (el && tag) {{ el.textContent = 'Update ' + tag; el.style.display = 'inline-flex'; }}
+    }};
     window.__UCS_SET_LAN_URL__ = (u) => {{
       const el = document.getElementById('__ucs_copy_url');
       if (el && u) el.textContent = u;
     }};
+
+    document.getElementById('__ucs_fw').onclick = () => post('setup_firewall');
+    document.getElementById('__ucs_update').onclick = () => post('open_update');
 
     document.getElementById('__ucs_copy_url').onclick = (e) => {{
       post('copy_lan');

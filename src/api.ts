@@ -1,12 +1,24 @@
 import type {
+  ApiKeyItem,
   AppItem,
+  AudioOutputDevice,
+  AudioSessionItem,
+  BatteryAlertsConfig,
+  BrowserId,
+  ClientRole,
   DeviceType,
+  DroppedFileItem,
+  PairedClient,
   PairingBundle,
   PowerAction,
+  ProcessItem,
   PublicConfig,
   RunningAppItem,
   SessionInfo,
+  SleepTimerState,
+  SysInfoState,
   UnifiedState,
+  WakeDeviceItem,
 } from './types';
 
 const TOKEN_KEY = 'ucs_auth_token';
@@ -26,6 +38,14 @@ export function setApiBase(origin: string) {
     return;
   }
   activeApiBase = clean;
+}
+
+export function resolveAssetUrl(pathOrUrl: string): string {
+  if (!pathOrUrl) return '';
+  if (pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://') || pathOrUrl.startsWith('data:')) {
+    return pathOrUrl;
+  }
+  return activeApiBase ? `${activeApiBase}${pathOrUrl}` : pathOrUrl;
 }
 
 export function getWsBase(): string {
@@ -123,7 +143,7 @@ export function setLocalDeviceName(name: string) {
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getStoredToken();
   const headers = new Headers(options.headers || {});
-  if (options.body && !headers.has('Content-Type')) {
+  if (options.body && !(options.body instanceof Blob) && !(options.body instanceof File) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
   if (token) {
@@ -143,7 +163,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 export const api = {
   getSession: () => request<SessionInfo>('/api/session'),
   pair: (payload: { pin?: string; pairToken?: string; deviceName: string; deviceType: DeviceType; deviceId: string }) =>
-    request<{ ok: boolean; token: string; client: { id: string; name: string; type: DeviceType } }>('/api/pair', {
+    request<{ ok: boolean; token: string; client: PairedClient }>('/api/pair', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -151,11 +171,28 @@ export const api = {
   getPairing: () => request<{ ok: boolean } & PairingBundle>('/api/pairing'),
   rotatePairing: () => request<{ ok: boolean } & PairingBundle>('/api/pairing/rotate', { method: 'POST' }),
   revokeClient: (id: string) => request<{ ok: boolean }>(`/api/clients/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  setClientRole: (id: string, role: ClientRole) =>
+    request<{ ok: boolean; client: PairedClient }>(`/api/clients/${encodeURIComponent(id)}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    }),
+  listApiKeys: () => request<{ ok: boolean; apiKeys: ApiKeyItem[] }>('/api/apikeys'),
+  createApiKey: (label: string, role: ClientRole) =>
+    request<{ ok: boolean; key: string; apiKey: ApiKeyItem }>('/api/apikeys', {
+      method: 'POST',
+      body: JSON.stringify({ label, role }),
+    }),
+  revokeApiKey: (id: string) =>
+    request<{ ok: boolean }>(`/api/apikeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   updateSettings: (patch: {
     homeName?: string;
     theme?: string;
     shutdownDelaySec?: number;
     instantLock?: boolean;
+    trustProxy?: boolean;
+    preferredBrowser?: BrowserId;
+    batteryAlerts?: BatteryAlertsConfig;
+    wakeDevices?: WakeDeviceItem[];
     laptopName?: string;
     relayUrl?: string;
   }) => request<{ ok: boolean; config: PublicConfig }>('/api/settings', { method: 'PATCH', body: JSON.stringify(patch) }),
@@ -182,34 +219,102 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ mode }),
     }),
+  getAudioSessions: () => request<{ ok: boolean; sessions: AudioSessionItem[] }>('/api/devices/laptop/audio/sessions'),
+  setSessionVolume: (pid: number, level: number) =>
+    request<{ ok: boolean }>('/api/devices/laptop/audio/sessions/volume', {
+      method: 'POST',
+      body: JSON.stringify({ pid, level }),
+    }),
+  setSessionMute: (pid: number, mode: boolean | 'toggle') =>
+    request<{ ok: boolean }>('/api/devices/laptop/audio/sessions/mute', {
+      method: 'POST',
+      body: JSON.stringify({ pid, mode }),
+    }),
+  getAudioOutputs: () => request<{ ok: boolean; outputs: AudioOutputDevice[] }>('/api/devices/laptop/audio/outputs'),
+  setAudioOutput: (deviceId: string) =>
+    request<{ ok: boolean }>('/api/devices/laptop/audio/output', {
+      method: 'POST',
+      body: JSON.stringify({ deviceId }),
+    }),
   setBrightness: (level: number) =>
     request<{ ok: boolean; supported: boolean; level: number; error?: string }>('/api/devices/laptop/brightness', {
       method: 'POST',
       body: JSON.stringify({ level }),
     }),
   power: (action: PowerAction, delaySec?: number) =>
-    request<{ ok: boolean; action: string; message?: string }>(`/api/devices/laptop/power/${action}`, {
+    request<{ ok: boolean; message?: string; pendingPower?: unknown }>(`/api/devices/laptop/power/${action}`, {
       method: 'POST',
-      body: JSON.stringify(delaySec !== undefined ? { delaySec } : {}),
+      body: JSON.stringify(delaySec ? { delaySec } : {}),
     }),
-  openUrlOnLaptop: (url: string, options?: { newWindow?: boolean; fullscreen?: boolean }) =>
+  startSleepTimer: (minutes: number, action: SleepTimerState['action']) =>
+    request<{ ok: boolean; sleepTimer: SleepTimerState; message?: string }>('/api/devices/laptop/timer', {
+      method: 'POST',
+      body: JSON.stringify({ minutes, action }),
+    }),
+  cancelSleepTimer: () =>
+    request<{ ok: boolean; sleepTimer: null; message?: string }>('/api/devices/laptop/timer', { method: 'DELETE' }),
+  getClipboard: () => request<{ ok: boolean; text: string }>('/api/devices/laptop/clipboard'),
+  setClipboard: (text: string) =>
+    request<{ ok: boolean }>('/api/devices/laptop/clipboard', {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    }),
+  uploadFile: async (file: File) => {
+    const token = getStoredToken();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/octet-stream',
+      'X-File-Name': encodeURIComponent(file.name),
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const target = activeApiBase ? `${activeApiBase}/api/devices/laptop/files/upload` : '/api/devices/laptop/files/upload';
+    const res = await fetch(target, { method: 'POST', headers, body: file });
+    const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+    if (!res.ok) throw new Error(data?.error || 'Upload failed');
+    return data as { ok: boolean; filename: string; bytes: number; folder: string };
+  },
+  listDroppedFiles: () => request<{ ok: boolean; folder: string; files: DroppedFileItem[] }>('/api/devices/laptop/files'),
+  getScreenshotBlob: async (w = 960, q = 58): Promise<string> => {
+    const token = getStoredToken();
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const target = `${activeApiBase}/api/devices/laptop/screenshot?w=${w}&q=${q}&t=${Date.now()}`;
+    const res = await fetch(target, { headers, cache: 'no-store' });
+    if (!res.ok) throw new Error('Screen capture unavailable');
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
+  getSysInfo: () => request<SysInfoState>('/api/devices/laptop/sysinfo'),
+  getProcesses: () => request<{ ok: boolean; processes: ProcessItem[] }>('/api/devices/laptop/processes'),
+  killProcess: (pid: number) =>
+    request<{ ok: boolean; processName?: string }>(`/api/devices/laptop/processes/${pid}/kill`, { method: 'POST' }),
+  sendMacro: (combo: string) =>
+    request<{ ok: boolean }>('/api/devices/laptop/macro', {
+      method: 'POST',
+      body: JSON.stringify({ combo }),
+    }),
+  sendWakeOnLan: (mac: string, broadcast = '255.255.255.255') =>
+    request<{ ok: boolean; mac?: string }>('/api/wol', {
+      method: 'POST',
+      body: JSON.stringify({ mac, broadcast }),
+    }),
+  openUrlOnLaptop: (url: string, browser?: BrowserId) =>
     request<{ ok: boolean; opened: string; browser?: string }>('/api/devices/laptop/open-url', {
       method: 'POST',
-      body: JSON.stringify({ url, ...(options || {}) }),
+      body: JSON.stringify({ url, browser }),
     }),
 
-  getApps: (refresh = false, includeAll = false) => {
+  getApps: (force = false, all = false) => {
     const params = new URLSearchParams();
-    if (refresh) params.set('refresh', '1');
-    if (includeAll) params.set('all', '1');
+    if (force) params.set('refresh', '1');
+    if (all) params.set('all', '1');
     const qs = params.toString();
     return request<{ ok: boolean; apps: AppItem[]; running: RunningAppItem[] }>(
       `/api/devices/laptop/apps${qs ? `?${qs}` : ''}`
     );
   },
-  searchApps: (query: string, refresh = false) =>
+  searchApps: (q: string, force = false) =>
     request<{ ok: boolean; apps: AppItem[] }>(
-      `/api/devices/laptop/apps/search?q=${encodeURIComponent(query)}${refresh ? '&refresh=1' : ''}`
+      `/api/devices/laptop/apps/search?q=${encodeURIComponent(q)}${force ? '&refresh=1' : ''}`
     ),
   getRunningWindows: () =>
     request<{ ok: boolean; running: RunningAppItem[] }>('/api/devices/laptop/running'),
@@ -219,7 +324,14 @@ export const api = {
       body: JSON.stringify({ appId }),
     }),
   toggleFavorite: (appId: string) =>
-    request<{ ok: boolean; isFavorite: boolean; pinnedToMenu?: boolean; favoriteAppIds: string[]; apps: AppItem[] }>('/api/devices/laptop/apps/favorite', {
+    request<{
+      ok: boolean;
+      appId: string;
+      isFavorite: boolean;
+      pinnedToMenu?: boolean;
+      favoriteAppIds: string[];
+      apps: AppItem[];
+    }>('/api/devices/laptop/apps/favorite', {
       method: 'POST',
       body: JSON.stringify({ appId }),
     }),
@@ -230,10 +342,13 @@ export const api = {
     }),
   removeCustomApp: (id: string) =>
     request<{ ok: boolean }>(`/api/devices/laptop/apps/custom/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  focusProcess: (hwnd: string) =>
+  focusWindow: (hwnd: string) =>
     request<{ ok: boolean }>(`/api/devices/laptop/running/${encodeURIComponent(hwnd)}/focus`, { method: 'POST' }),
-  closeProcess: (hwnd: string) =>
-    request<{ ok: boolean; mode?: string; processName?: string }>(`/api/devices/laptop/running/${encodeURIComponent(hwnd)}/close`, { method: 'POST' }),
+  closeWindow: (hwnd: string) =>
+    request<{ ok: boolean; mode?: string; processName?: string }>(
+      `/api/devices/laptop/running/${encodeURIComponent(hwnd)}/close`,
+      { method: 'POST' }
+    ),
   switchDesktop: (index: number) =>
     request<{ ok: boolean; count: number; current: number }>('/api/devices/laptop/desktops/switch', {
       method: 'POST',
@@ -242,48 +357,40 @@ export const api = {
   showDesktop: () =>
     request<{ ok: boolean }>('/api/devices/laptop/desktops/show', { method: 'POST' }),
   closeAllApps: (includeTray = true) =>
-    request<{ ok: boolean; closedCount: number; names: string[]; message: string }>('/api/devices/laptop/apps/close-all', {
+    request<{
+      ok: boolean;
+      closedCount: number;
+      killedProcesses: number;
+      explorerWindowsClosed: number;
+      names: string[];
+      message: string;
+    }>('/api/devices/laptop/apps/close-all', {
       method: 'POST',
       body: JSON.stringify({ includeTray }),
     }),
 
-  createScene: (payload: {
-    name: string;
-    icon: string;
-    color: string;
-    description?: string;
-    actions: unknown[];
-  }) => request<{ ok: boolean; scene: { id: string; name: string } }>('/api/scenes', { method: 'POST', body: JSON.stringify(payload) }),
-  updateScene: (
-    sceneId: string,
-    payload: { name: string; icon: string; color: string; description?: string; actions: unknown[] }
-  ) =>
-    request<{ ok: boolean; scene: { id: string; name: string } }>(`/api/scenes/${encodeURIComponent(sceneId)}`, {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    }),
-  deleteScene: (sceneId: string) =>
-    request<{ ok: boolean }>(`/api/scenes/${encodeURIComponent(sceneId)}`, { method: 'DELETE' }),
-  runScene: (sceneId: string) =>
-    request<{ ok: boolean; scene: { name: string } }>(`/api/scenes/${encodeURIComponent(sceneId)}/run`, {
-      method: 'POST',
-    }),
-  updateCompanion: (id: string, patch: { name?: string; room?: string; webhookUrl?: string }) =>
+  createScene: (payload: { name: string; icon: string; color: string; description?: string; actions: unknown[] }) =>
+    request<{ ok: boolean }>('/api/scenes', { method: 'POST', body: JSON.stringify(payload) }),
+  updateScene: (id: string, payload: { name: string; icon: string; color: string; description?: string; actions: unknown[] }) =>
+    request<{ ok: boolean }>(`/api/scenes/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteScene: (id: string) =>
+    request<{ ok: boolean }>(`/api/scenes/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  runScene: (id: string) =>
+    request<{ ok: boolean }>(`/api/scenes/${encodeURIComponent(id)}/run`, { method: 'POST' }),
+
+  updateCompanion: (id: string, payload: { name?: string; room?: string; webhookUrl?: string }) =>
     request<{ ok: boolean }>(`/api/companions/${encodeURIComponent(id)}`, {
       method: 'PATCH',
-      body: JSON.stringify(patch),
+      body: JSON.stringify(payload),
     }),
-  triggerWebhook: (id: string, action: string, payload?: unknown) =>
+  triggerWebhook: (id: string, action: string) =>
     request<{ ok: boolean; status: number }>(`/api/companions/${encodeURIComponent(id)}/webhook`, {
       method: 'POST',
-      body: JSON.stringify({ action, payload }),
+      body: JSON.stringify({ action }),
     }),
-  sendHandoff: (payload: {
-    targetType: string;
-    targetId?: string;
-    kind: 'ping' | 'url' | 'note';
-    text?: string;
-    url?: string;
-    fromName?: string;
-  }) => request<{ ok: boolean; deliveredTo: number }>('/api/handoff', { method: 'POST', body: JSON.stringify(payload) }),
+  sendHandoff: (payload: { targetType: string; targetId?: string; kind: 'ping' | 'url' | 'note'; text?: string; url?: string }) =>
+    request<{ ok: boolean; deliveredTo: number }>('/api/handoff', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };

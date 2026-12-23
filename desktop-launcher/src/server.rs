@@ -10,7 +10,31 @@ use std::time::Duration;
 use crate::win_util::CREATE_NO_WINDOW;
 
 pub const DEFAULT_PORT: u16 = 3847;
-pub const LOCAL_URL: &str = "http://127.0.0.1:3847";
+
+pub fn read_config_port_and_tls(base_dir: &Path) -> (u16, bool) {
+    let cfg_path = base_dir.join("data").join("config.json");
+    let Ok(raw) = fs::read_to_string(cfg_path) else {
+        return (DEFAULT_PORT, false);
+    };
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return (DEFAULT_PORT, false);
+    };
+    let port = json
+        .get("port")
+        .and_then(|v| v.as_u64())
+        .filter(|&p| p >= 1 && p <= 65535)
+        .map(|p| p as u16)
+        .unwrap_or(DEFAULT_PORT);
+    let cert = json.get("tlsCertPath").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let key = json.get("tlsKeyPath").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let use_tls = !cert.is_empty() && !key.is_empty() && Path::new(cert).exists() && Path::new(key).exists();
+    (port, use_tls)
+}
+
+pub fn local_url(port: u16, use_tls: bool) -> String {
+    let scheme = if use_tls { "https" } else { "http" };
+    format!("{}://127.0.0.1:{}", scheme, port)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ServerState {

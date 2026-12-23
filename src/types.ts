@@ -1,6 +1,8 @@
 export type ThemeId = 'twilight' | 'aurora' | 'dusk' | 'midnight' | 'morning';
 export type DeviceType = 'laptop' | 'desktop' | 'iphone' | 'ipad' | 'android' | 'phone';
 export type NavTab = 'home' | 'devices' | 'settings';
+export type ClientRole = 'admin' | 'full' | 'media_only';
+export type BrowserId = 'default' | 'brave' | 'chrome' | 'edge' | 'firefox';
 
 export interface LaptopDeviceConfig {
   id: string;
@@ -25,6 +27,7 @@ export interface CompanionDevice {
 
 export type SceneActionType =
   | 'launchApp'
+  | 'openUrl'
   | 'openBrave'
   | 'wait'
   | 'volume'
@@ -76,6 +79,19 @@ export interface ConnectionEndpoint {
   reachable?: boolean;
 }
 
+export interface BatteryAlertsConfig {
+  enabled: boolean;
+  lowThreshold: number;
+  highThreshold: number;
+}
+
+export interface WakeDeviceItem {
+  id: string;
+  name: string;
+  mac: string;
+  broadcast: string;
+}
+
 export interface PublicConfig {
   setupComplete?: boolean;
   detectedHostname?: string;
@@ -83,6 +99,13 @@ export interface PublicConfig {
   theme: ThemeId;
   shutdownDelaySec: number;
   instantLock: boolean;
+  trustProxy?: boolean;
+  tlsEnabled?: boolean;
+  preferredBrowser?: BrowserId;
+  protectedProcesses?: string[];
+  knownTrayProcesses?: string[];
+  batteryAlerts?: BatteryAlertsConfig;
+  wakeDevices?: WakeDeviceItem[];
   laptopDevice: LaptopDeviceConfig;
   companionDevices: CompanionDevice[];
   favoriteAppIds: string[];
@@ -97,6 +120,13 @@ export interface PublicConfig {
 export interface PendingPower {
   action: 'shutdown' | 'restart';
   delaySec: number;
+  executesAt: number;
+  remainingSec: number;
+}
+
+export interface SleepTimerState {
+  action: 'pause' | 'mute' | 'displayoff' | 'sleep' | 'shutdown';
+  minutes: number;
   executesAt: number;
   remainingSec: number;
 }
@@ -124,6 +154,7 @@ export interface TelemetryState {
     current: number;
   };
   pendingPower: PendingPower | null;
+  sleepTimer?: SleepTimerState | null;
   lanAddresses: { interface: string; address: string }[];
 }
 
@@ -138,10 +169,72 @@ export interface MediaState {
   appLabel: string;
   positionSec: number;
   durationSec: number;
+  artworkHash?: string;
+  artworkUrl?: string;
   artwork: string;
   canPlayPause: boolean;
   canNext: boolean;
   canPrevious: boolean;
+}
+
+export interface AudioSessionItem {
+  pid: number;
+  processName: string;
+  displayName: string;
+  volume: number;
+  muted: boolean;
+  state: number;
+}
+
+export interface AudioOutputDevice {
+  id: string;
+  name: string;
+  isDefault: boolean;
+}
+
+export interface SysInfoState {
+  ok: boolean;
+  cpuPercent: number;
+  ramUsedMb: number;
+  ramTotalMb: number;
+  ramPercent: number;
+  diskUsedGb: number;
+  diskTotalGb: number;
+  diskPercent: number;
+  uptimeSec: number;
+}
+
+export interface ProcessItem {
+  pid: number;
+  name: string;
+  memoryMb: number;
+  hasWindow: boolean;
+  isProtected: boolean;
+}
+
+export interface DroppedFileItem {
+  name: string;
+  size: number;
+  modifiedAt: string;
+}
+
+export interface ApiKeyItem {
+  id: string;
+  label: string;
+  role: ClientRole;
+  prefix: string;
+  createdAt: string;
+  lastUsed: string;
+}
+
+export interface AlertEvent {
+  id: string;
+  kind: 'battery' | 'timer' | 'system';
+  level: 'info' | 'warn';
+  title: string;
+  text: string;
+  percent?: number;
+  timestamp: number;
 }
 
 export interface PresenceItem {
@@ -149,6 +242,7 @@ export interface PresenceItem {
   name: string;
   type: DeviceType;
   isHost: boolean;
+  role?: ClientRole;
   battery: { percent: number | null; charging: boolean } | null;
   connectedAt: string;
   online: boolean;
@@ -158,6 +252,7 @@ export interface PairedClient {
   id: string;
   name: string;
   type: DeviceType;
+  role: ClientRole;
   pairedAt: string;
   lastSeen: string;
   lastIp: string;
@@ -212,12 +307,23 @@ export interface PairingBundle {
 export interface SessionInfo {
   authenticated: boolean;
   isHost: boolean;
+  role?: ClientRole | null;
   client: PairedClient | null;
   setupComplete?: boolean;
   detectedHostname?: string;
   homeName: string;
   theme: ThemeId;
   laptopName: string;
+}
+
+export interface HostProfile {
+  id: string;
+  name: string;
+  url: string;
+  token: string;
+  mac?: string;
+  broadcast?: string;
+  endpoints?: ConnectionEndpoint[];
 }
 
 export type PowerAction = 'lock' | 'sleep' | 'hibernate' | 'restart' | 'shutdown' | 'displayoff' | 'abort';

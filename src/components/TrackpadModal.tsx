@@ -2,15 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, Keyboard, Send } from 'lucide-react';
 
 export type MousePayload = {
-  action: 'move' | 'click' | 'down' | 'up' | 'scroll';
+  action: 'move' | 'click' | 'down' | 'up' | 'scroll' | 'hscroll' | 'zoom';
   dx?: number;
   dy?: number;
+  delta?: number;
   button?: 'left' | 'right' | 'middle';
 };
 
 export type KeyboardPayload =
   | { action: 'text'; text: string }
-  | { action: 'key'; key: string };
+  | { action: 'key'; key: string }
+  | { action: 'macro'; combo: string };
 
 type SensitivityLevel = 'low' | 'med' | 'high';
 
