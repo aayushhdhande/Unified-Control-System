@@ -17,64 +17,9 @@ function sleepMs(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const ALLOWED_SLEEP_TIMER_ACTIONS = new Set(['pause', 'mute', 'displayoff', 'sleep', 'shutdown']);
-
 class SystemService {
   constructor() {
     this.pendingPower = null;
-    this.sleepTimer = null;
-    this.sleepTimerHandle = null;
-  }
-
-  getActiveSleepTimer() {
-    if (!this.sleepTimer) return null;
-    const remainingSec = Math.max(0, Math.ceil((this.sleepTimer.executesAt - Date.now()) / 1000));
-    if (remainingSec <= 0) return null;
-    return {
-      action: this.sleepTimer.action,
-      minutes: this.sleepTimer.minutes,
-      executesAt: this.sleepTimer.executesAt,
-      remainingSec,
-    };
-  }
-
-  cancelSleepTimer() {
-    if (this.sleepTimerHandle) {
-      clearTimeout(this.sleepTimerHandle);
-      this.sleepTimerHandle = null;
-    }
-    this.sleepTimer = null;
-    return { ok: true, sleepTimer: null, message: 'Sleep timer canceled.' };
-  }
-
-  startSleepTimer(minutes, action = 'sleep', onFire = null) {
-    const mins = Math.max(1, Math.min(480, Math.round(Number(minutes) || 0)));
-    const verb = String(action || 'sleep').toLowerCase();
-    if (!ALLOWED_SLEEP_TIMER_ACTIONS.has(verb)) {
-      return { ok: false, error: 'Unsupported sleep timer action.' };
-    }
-    this.cancelSleepTimer();
-    const executesAt = Date.now() + mins * 60_000;
-    this.sleepTimer = { action: verb, minutes: mins, executesAt };
-    this.sleepTimerHandle = setTimeout(async () => {
-      const firedAction = verb;
-      this.sleepTimerHandle = null;
-      this.sleepTimer = null;
-      if (firedAction === 'pause') {
-        await mediaService.control('pause');
-      } else if (firedAction === 'mute') {
-        await winControl.setMute(true);
-      } else {
-        await this.executePower(firedAction);
-      }
-      if (typeof onFire === 'function') onFire(firedAction);
-    }, mins * 60_000);
-    if (this.sleepTimerHandle.unref) this.sleepTimerHandle.unref();
-    return {
-      ok: true,
-      sleepTimer: this.getActiveSleepTimer(),
-      message: `Sleep timer set for ${mins} min (${verb}).`,
-    };
   }
 
   sendWakeOnLan(rawMac, broadcastIp = '255.255.255.255', port = 9) {
@@ -241,7 +186,6 @@ class SystemService {
         current: desktops?.ok && desktops.current >= 1 ? desktops.current : 1,
       },
       pendingPower: this.getActivePendingPower(),
-      sleepTimer: this.getActiveSleepTimer(),
       lanAddresses: this.getLanAddresses(),
     };
   }

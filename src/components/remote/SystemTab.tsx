@@ -14,7 +14,6 @@ import {
   RefreshCw,
   RotateCcw,
   Sun,
-  Timer,
   Upload,
   Volume2,
   VolumeX,
@@ -26,7 +25,6 @@ import type {
   PowerAction,
   ProcessItem,
   PublicConfig,
-  SleepTimerState,
   SysInfoState,
   TelemetryState,
 } from '../../types';
@@ -46,12 +44,6 @@ function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function formatCountdown(sec: number) {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
 }
 
 export function SystemTab({
@@ -92,8 +84,6 @@ export function SystemTab({
   const [sysInfo, setSysInfo] = useState<SysInfoState | null>(null);
   const [processes, setProcesses] = useState<ProcessItem[]>([]);
   const [showProcesses, setShowProcesses] = useState(false);
-  const [timerAction, setTimerAction] = useState<SleepTimerState['action']>('sleep');
-  const [timerRemaining, setTimerRemaining] = useState<number>(0);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   // Opt-in live telemetry: polled ONLY while System tab is mounted
@@ -130,20 +120,6 @@ export function SystemTab({
       })
       .catch(() => {});
   }, [showProcesses]);
-
-  useEffect(() => {
-    const t = telemetry.sleepTimer;
-    if (!t) {
-      setTimerRemaining(0);
-      return;
-    }
-    const update = () => {
-      setTimerRemaining(Math.max(0, Math.ceil((t.executesAt - Date.now()) / 1000)));
-    };
-    update();
-    const id = window.setInterval(update, 1000);
-    return () => window.clearInterval(id);
-  }, [telemetry.sleepTimer]);
 
   const pullClipboard = async () => {
     setClipBusy(true);
@@ -293,54 +269,6 @@ export function SystemTab({
             ))}
           </div>
         )}
-      </div>
-
-      {/* Sleep Timer */}
-      <div className="glass-panel stack-sm" style={{ padding: 16 }}>
-        <div className="row-between">
-          <div className="row" style={{ gap: 7 }}>
-            <Timer size={16} />
-            <strong style={{ fontSize: 14 }}>Sleep Timer</strong>
-          </div>
-          {telemetry.sleepTimer && timerRemaining > 0 && (
-            <button
-              type="button"
-              className="pill-btn pill-sm danger"
-              onClick={() => api.cancelSleepTimer().then(() => { onRefresh(); showToast('Timer canceled', 'info'); }).catch(() => {})}
-            >
-              Cancel ({formatCountdown(timerRemaining)})
-            </button>
-          )}
-        </div>
-        <div className="row-wrap" style={{ gap: 8 }}>
-          <select
-            className="input-field"
-            style={{ width: 'auto', minHeight: 34, padding: '5px 10px', fontSize: 12.5 }}
-            value={timerAction}
-            onChange={(e) => setTimerAction(e.target.value as SleepTimerState['action'])}
-          >
-            <option value="sleep">Sleep Laptop</option>
-            <option value="displayoff">Turn Screen Off</option>
-            <option value="pause">Pause Media</option>
-            <option value="mute">Mute Audio</option>
-            <option value="shutdown">Shutdown</option>
-          </select>
-          {[5, 15, 30, 60].map((mins) => (
-            <button
-              key={mins}
-              type="button"
-              className="pill-btn pill-sm"
-              onClick={() =>
-                api
-                  .startSleepTimer(mins, timerAction)
-                  .then((r) => { onRefresh(); showToast(r.message || `Timer set for ${mins}m`, 'success'); })
-                  .catch(() => showToast('Could not start timer', 'error'))
-              }
-            >
-              {mins}m
-            </button>
-          ))}
-        </div>
       </div>
 
       {/* Two-Way Native Clipboard Sync */}

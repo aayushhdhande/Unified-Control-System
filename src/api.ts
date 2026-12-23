@@ -15,7 +15,6 @@ import type {
   PublicConfig,
   RunningAppItem,
   SessionInfo,
-  SleepTimerState,
   SysInfoState,
   UnifiedState,
   WakeDeviceItem,
@@ -246,13 +245,6 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(delaySec ? { delaySec } : {}),
     }),
-  startSleepTimer: (minutes: number, action: SleepTimerState['action']) =>
-    request<{ ok: boolean; sleepTimer: SleepTimerState; message?: string }>('/api/devices/laptop/timer', {
-      method: 'POST',
-      body: JSON.stringify({ minutes, action }),
-    }),
-  cancelSleepTimer: () =>
-    request<{ ok: boolean; sleepTimer: null; message?: string }>('/api/devices/laptop/timer', { method: 'DELETE' }),
   getClipboard: () => request<{ ok: boolean; text: string }>('/api/devices/laptop/clipboard'),
   setClipboard: (text: string) =>
     request<{ ok: boolean }>('/api/devices/laptop/clipboard', {

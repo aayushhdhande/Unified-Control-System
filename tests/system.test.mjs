@@ -11,9 +11,8 @@ process.chdir(TEMP_DIR);
 const { systemService } = await import(new URL('../server/system.js', import.meta.url));
 const { winControl } = await import(new URL('../server/audio.js', import.meta.url));
 
-describe('systemService scene validation, sleep timer, and WoL', () => {
+describe('systemService scene validation and WoL', () => {
   after(() => {
-    systemService.cancelSleepTimer();
     winControl.stop?.();
     process.chdir(ORIG_CWD);
     fs.rmSync(TEMP_DIR, { recursive: true, force: true });
@@ -41,21 +40,6 @@ describe('systemService scene validation, sleep timer, and WoL', () => {
     assert.equal(systemService.validateSceneActions([{ type: 'power', command: 'format' }]).ok, false);
     const tooMany = Array.from({ length: 21 }, () => ({ type: 'wait', seconds: 1 }));
     assert.equal(systemService.validateSceneActions(tooMany).ok, false);
-  });
-
-  it('starts and cancels countdown sleep timers', () => {
-    const started = systemService.startSleepTimer(15, 'pause');
-    assert.equal(started.ok, true);
-    assert.equal(started.sleepTimer.action, 'pause');
-    assert.equal(started.sleepTimer.minutes, 15);
-    assert.ok(started.sleepTimer.remainingSec > 0);
-
-    const bad = systemService.startSleepTimer(10, 'rm-rf');
-    assert.equal(bad.ok, false);
-
-    const canceled = systemService.cancelSleepTimer();
-    assert.equal(canceled.ok, true);
-    assert.equal(systemService.getActiveSleepTimer(), null);
   });
 
   it('validates Wake-on-LAN MAC addresses', async () => {

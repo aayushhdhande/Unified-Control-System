@@ -124,13 +124,6 @@ export interface PendingPower {
   remainingSec: number;
 }
 
-export interface SleepTimerState {
-  action: 'pause' | 'mute' | 'displayoff' | 'sleep' | 'shutdown';
-  minutes: number;
-  executesAt: number;
-  remainingSec: number;
-}
-
 export interface TelemetryState {
   hostname: string;
   platform: string;
@@ -154,7 +147,6 @@ export interface TelemetryState {
     current: number;
   };
   pendingPower: PendingPower | null;
-  sleepTimer?: SleepTimerState | null;
   lanAddresses: { interface: string; address: string }[];
 }
 

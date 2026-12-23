@@ -582,38 +582,13 @@ app.post('/api/devices/laptop/brightness', async (req, res) => {
   res.json(result);
 });
 
-// Power controls & Sleep Timer
+// Power controls
 app.post('/api/devices/laptop/power/:action', async (req, res) => {
   const result = await systemService.executePower(req.params.action, {
     delaySec: req.body?.delaySec,
   });
   broadcastState(false);
   res.status(result.ok ? 200 : 400).json(result);
-});
-
-app.post('/api/devices/laptop/timer', (req, res) => {
-  const result = systemService.startSleepTimer(req.body?.minutes, req.body?.action, (firedAction) => {
-    broadcast({
-      type: 'alert',
-      payload: {
-        id: `timer-${Date.now()}`,
-        kind: 'timer',
-        level: 'info',
-        title: 'Sleep Timer Completed',
-        text: `Executed scheduled action: ${firedAction}`,
-        timestamp: Date.now(),
-      },
-    });
-    broadcastState(false);
-  });
-  if (result.ok) broadcastState(false);
-  res.status(result.ok ? 200 : 400).json(result);
-});
-
-app.delete('/api/devices/laptop/timer', (_req, res) => {
-  const result = systemService.cancelSleepTimer();
-  broadcastState(false);
-  res.json(result);
 });
 
 // Two-way native clipboard sync
