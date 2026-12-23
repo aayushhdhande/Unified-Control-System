@@ -17,6 +17,8 @@ import type {
   SessionInfo,
   SysInfoState,
   UnifiedState,
+  UpdateCheckResult,
+  UpdatePullResult,
   WakeDeviceItem,
 } from './types';
 
@@ -279,6 +281,11 @@ export const api = {
     request<{ ok: boolean; mac?: string }>('/api/wol', {
       method: 'POST',
       body: JSON.stringify({ mac, broadcast }),
+    }),
+  checkUpdates: () => request<UpdateCheckResult>('/api/system/updates/check'),
+  pullUpdates: () =>
+    request<UpdatePullResult>('/api/system/updates/pull', {
+      method: 'POST',
     }),
   openUrlOnLaptop: (url: string, browser?: BrowserId) =>
     request<{ ok: boolean; opened: string; browser?: string }>('/api/devices/laptop/open-url', {

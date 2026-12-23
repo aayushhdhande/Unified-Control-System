@@ -35,6 +35,8 @@ import type {
   HostProfile,
   ThemeId,
   UnifiedState,
+  UpdateCheckResult,
+  UpdatePullResult,
   WakeDeviceItem,
 } from '../types';
 import { InstallSheet } from './HomeSheets';
@@ -125,6 +127,60 @@ export function SettingsView({
 
   const [wolName, setWolName] = useState('');
   const [wolMac, setWolMac] = useState('');
+
+  const [updateCheck, setUpdateCheck] = useState<UpdateCheckResult | null>(null);
+  const [updatePullResult, setUpdatePullResult] = useState<UpdatePullResult | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [pullingUpdates, setPullingUpdates] = useState(false);
+
+  const handleCheckUpdates = async () => {
+    setCheckingUpdates(true);
+    setUpdatePullResult(null);
+    try {
+      const res = await api.checkUpdates();
+      setUpdateCheck(res);
+      if (!res.ok) {
+        showToast(res.error || 'Update check failed', 'error');
+      } else if (res.updatesAvailable) {
+        showToast(res.message || 'Updates available on GitHub', 'info');
+      } else {
+        showToast(res.message || 'Up to date', 'success');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not check for updates', 'error');
+    } finally {
+      setCheckingUpdates(false);
+    }
+  };
+
+  const handlePullUpdates = async () => {
+    setPullingUpdates(true);
+    try {
+      const res = await api.pullUpdates();
+      setUpdatePullResult(res);
+      if (!res.ok) {
+        showToast(res.error || 'Update failed', 'error');
+      } else {
+        showToast(res.message || 'Updated successfully', 'success');
+        setUpdateCheck((prev) =>
+          prev
+            ? {
+                ...prev,
+                localCommit: res.currentCommit || prev.localCommit,
+                behindCount: 0,
+                updatesAvailable: false,
+                commits: [],
+                message: `Up to date (${res.branch || prev.branch || 'main'} @ ${res.currentCommit || prev.localCommit}).`,
+              }
+            : null
+        );
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not pull updates', 'error');
+    } finally {
+      setPullingUpdates(false);
+    }
+  };
 
   useEffect(() => {
     if (!isHost) return;
@@ -570,6 +626,99 @@ export function SettingsView({
                   </button>
                 </div>
               ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Software Updates (Host Laptop Only — GitHub Repo Check & Pull) */}
+      {isHost && (
+        <div className="glass-panel stack-sm">
+          <div className="row-between">
+            <div style={{ minWidth: 0 }}>
+              <strong style={{ fontSize: 16 }}>Software Updates</strong>
+              <div className="muted" style={{ marginTop: 2 }}>
+                {updateCheck
+                  ? updateCheck.ok
+                    ? `${updateCheck.branch || 'main'}${updateCheck.localCommit ? ` · ${updateCheck.localCommit}` : ''} — ${updateCheck.message}`
+                    : updateCheck.error || 'Update check failed'
+                  : 'Check GitHub for new commits and pull updates into this laptop'}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="pill-btn pill-sm"
+              style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+              disabled={checkingUpdates || pullingUpdates}
+              onClick={handleCheckUpdates}
+            >
+              <RefreshCw size={14} strokeWidth={1.85} className={checkingUpdates ? 'spin' : ''} />
+              {checkingUpdates ? 'Checking…' : 'Check for Updates'}
+            </button>
+          </div>
+
+          {updateCheck?.ok && updateCheck.updatesAvailable && (
+            <div className="stack-sm" style={{ gap: 8 }}>
+              {Array.isArray(updateCheck.commits) && updateCheck.commits.length > 0 && (
+                <div className="list-stack">
+                  {updateCheck.commits.slice(0, 6).map((c) => (
+                    <div className="list-row" key={c.sha} style={{ padding: '8px 12px' }}>
+                      <code style={{ fontSize: 11.5, opacity: 0.72, flexShrink: 0 }}>{c.sha}</code>
+                      <span className="list-row-title" style={{ fontSize: 13 }}>{c.subject}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="row-wrap" style={{ gap: 8 }}>
+                {updateCheck.canPull ? (
+                  <button
+                    type="button"
+                    className="pill-btn primary pill-sm"
+                    disabled={pullingUpdates || checkingUpdates}
+                    onClick={handlePullUpdates}
+                  >
+                    <Download size={14} strokeWidth={1.85} />
+                    {pullingUpdates ? 'Pulling & Building…' : 'Pull & Install Updates'}
+                  </button>
+                ) : updateCheck.repoUrl ? (
+                  <a
+                    className="pill-btn primary pill-sm"
+                    style={{ textDecoration: 'none' }}
+                    href={updateCheck.repoUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open GitHub Repo
+                  </a>
+                ) : null}
+              </div>
+            </div>
+          )}
+
+          {updatePullResult?.ok && (
+            <div
+              className="stack-sm"
+              style={{
+                gap: 6,
+                padding: '10px 12px',
+                borderRadius: 12,
+                background: 'rgba(48,209,88,0.10)',
+                border: '1px solid rgba(48,209,88,0.26)',
+              }}
+            >
+              <span style={{ fontSize: 13, lineHeight: 1.45 }}>{updatePullResult.message}</span>
+              {updatePullResult.webRebuilt && (
+                <div>
+                  <button
+                    type="button"
+                    className="pill-btn pill-sm"
+                    onClick={() => window.location.reload()}
+                  >
+                    Reload Page
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

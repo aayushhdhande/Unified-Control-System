@@ -35,7 +35,8 @@ enum UserEvent {
     SetupFirewall,
     CopyLan,
     OpenBrowser,
-    OpenUpdate,
+    CheckUpdates,
+    UpdateUiSync,
     UpdateAvailable(String, String),
     QuitApp,
     ServerStatusChanged(ServerState),
@@ -100,7 +101,7 @@ fn handle_ipc_message(body: &str, proxy: &EventLoopProxy<UserEvent>) {
         Some("setup_firewall") => { let _ = proxy.send_event(UserEvent::SetupFirewall); }
         Some("copy_lan") => { let _ = proxy.send_event(UserEvent::CopyLan); }
         Some("open_browser") => { let _ = proxy.send_event(UserEvent::OpenBrowser); }
-        Some("open_update") => { let _ = proxy.send_event(UserEvent::OpenUpdate); }
+        Some("check_updates") | Some("open_update") => { let _ = proxy.send_event(UserEvent::CheckUpdates); }
         Some("hide_to_tray") => { let _ = proxy.send_event(UserEvent::HideToTray); }
         Some("quit_app") => { let _ = proxy.send_event(UserEvent::QuitApp); }
         _ => {}
@@ -358,12 +359,20 @@ fn main() {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
-    // Non-blocking GitHub Releases update check on startup
+    // Non-blocking GitHub repo update check on startup
     let upd_proxy = proxy.clone();
+    let upd_base = base_dir.clone();
     thread::spawn(move || {
         thread::sleep(Duration::from_secs(4));
-        if let Some((tag, url)) = win_util::check_latest_github_release(APP_VERSION) {
-            let _ = upd_proxy.send_event(UserEvent::UpdateAvailable(tag, url));
+        if let Ok(status) = win_util::check_repo_updates(&upd_base, APP_VERSION) {
+            if status.updates_available {
+                let label = if status.mode == "git" {
+                    format!("Update ({})", status.behind_count)
+                } else {
+                    status.summary.clone()
+                };
+                let _ = upd_proxy.send_event(UserEvent::UpdateAvailable(label, status.repo_url));
+            }
         }
     });
 
@@ -385,7 +394,7 @@ fn main() {
     let item_copy = MenuItem::new(format!("Copy Phone URL ({})", initial_lan), true, None);
     let item_firewall = MenuItem::new("Configure Windows Firewall…", true, None);
     let item_browser = MenuItem::new("Open in Browser", true, None);
-    let item_update = MenuItem::new("Check / Open Update", false, None);
+    let item_update = MenuItem::new("Check for Updates…", true, None);
     let item_autostart = CheckMenuItem::new("Start on Windows Login", true, autostart, None);
     let item_quit = MenuItem::new("Quit App (Keep Server On)", true, None);
 
@@ -432,7 +441,7 @@ fn main() {
         } else if ev.id == id_browser {
             let _ = tray_proxy.send_event(UserEvent::OpenBrowser);
         } else if ev.id == id_update {
-            let _ = tray_proxy.send_event(UserEvent::OpenUpdate);
+            let _ = tray_proxy.send_event(UserEvent::CheckUpdates);
         } else if ev.id == id_autostart {
             let _ = tray_proxy.send_event(UserEvent::ToggleAutostart);
         } else if ev.id == id_quit {
@@ -529,7 +538,10 @@ fn main() {
         item_copy.set_text(format!("Copy Phone URL ({})", lan));
         item_autostart.set_checked(autostart);
         if let Some(tag) = update_tag {
-            item_update.set_text(format!("Update Available ({})", tag));
+            item_update.set_text(format!("{} — Pull…", tag));
+            item_update.set_enabled(true);
+        } else {
+            item_update.set_text("Check for Updates…");
             item_update.set_enabled(true);
         }
         let _ = tray.set_tooltip(Some(tip));
@@ -557,7 +569,7 @@ fn main() {
                             "window.__UCS_SET_UPDATE__&&window.__UCS_SET_UPDATE__({});",
                             serde_json::to_string(tag).unwrap_or_else(|_| "\"\"".to_string())
                         ),
-                        None => String::new(),
+                        None => "window.__UCS_SET_UPDATE__&&window.__UCS_SET_UPDATE__('');".to_string(),
                     };
                     let _ = ui.webview.evaluate_script(&format!(
                         "window.__UCS_SET_AUTOSTART__&&window.__UCS_SET_AUTOSTART__({});window.__UCS_SET_LAN_URL__&&window.__UCS_SET_LAN_URL__({});{}",
@@ -706,11 +718,115 @@ fn main() {
                     };
                     win_util::open_external(&server::local_url(p, t));
                 }
-                UserEvent::OpenUpdate => {
-                    let url = shared.lock().unwrap().update_url.clone();
-                    if let Some(u) = url {
-                        win_util::open_external(&u);
-                    }
+                UserEvent::CheckUpdates => {
+                    let chk_shared = shared.clone();
+                    let chk_proxy = proxy.clone();
+                    thread::spawn(move || {
+                        let (base_dir, node_exe) = {
+                            let s = chk_shared.lock().unwrap();
+                            (s.base_dir.clone(), s.node_exe.clone())
+                        };
+                        match win_util::check_repo_updates(&base_dir, APP_VERSION) {
+                            Err(err) => {
+                                win_util::show_error("Check for Updates", &format!("Could not check GitHub for updates:\n\n{}", err));
+                            }
+                            Ok(status) => {
+                                if !status.updates_available {
+                                    {
+                                        let mut s = chk_shared.lock().unwrap();
+                                        s.update_tag = None;
+                                        s.update_url = None;
+                                    }
+                                    let _ = chk_proxy.send_event(UserEvent::UpdateUiSync);
+                                    win_util::show_info("Check for Updates", &status.summary);
+                                    return;
+                                }
+                                let badge = if status.mode == "git" {
+                                    format!("Update ({})", status.behind_count)
+                                } else {
+                                    "Update Available".to_string()
+                                };
+                                let _ = chk_proxy.send_event(UserEvent::UpdateAvailable(badge, status.repo_url.clone()));
+
+                                let mut detail = format!("{}\n", status.summary);
+                                if !status.commits.is_empty() {
+                                    detail.push('\n');
+                                    for c in &status.commits {
+                                        detail.push_str(&format!("• {}\n", c));
+                                    }
+                                }
+
+                                if status.mode != "git" {
+                                    detail.push_str("\nOpen GitHub in your browser to download the update?");
+                                    if win_util::ask_yes_no("Update Available", &detail, false) {
+                                        win_util::open_external(&status.repo_url);
+                                    }
+                                    return;
+                                }
+
+                                if status.exe_changed {
+                                    detail.push_str("\nNote: This update includes a new UnifiedControlSystem.exe, which cannot overwrite itself while running.\n\nOpen the GitHub repo in your browser instead?");
+                                    if win_util::ask_yes_no("Update Available", &detail, true) {
+                                        win_util::open_external(&status.repo_url);
+                                    }
+                                    return;
+                                }
+
+                                detail.push_str("\nPull and apply these updates now? (The server will pause and restart automatically.)");
+                                if !win_util::ask_yes_no("Update Available", &detail, false) {
+                                    return;
+                                }
+
+                                // Stop server first so WinControl.exe / MediaBridge.exe are unlocked
+                                let was_running = {
+                                    let mut s = chk_shared.lock().unwrap();
+                                    let running = s.status == ServerState::Running;
+                                    let p = s.port;
+                                    server::kill_server_process(&mut s.child, p);
+                                    s.status = ServerState::Bootstrapping("Pulling updates from GitHub…".into());
+                                    running
+                                };
+                                let _ = chk_proxy.send_event(UserEvent::ServerStatusChanged(
+                                    ServerState::Bootstrapping("Pulling updates from GitHub…".into()),
+                                ));
+
+                                match win_util::pull_repo_updates(&base_dir, &status.branch, node_exe.as_deref()) {
+                                    Ok(msg) => {
+                                        {
+                                            let mut s = chk_shared.lock().unwrap();
+                                            s.update_tag = None;
+                                            s.update_url = None;
+                                            s.status = ServerState::Stopped;
+                                        }
+                                        let _ = chk_proxy.send_event(UserEvent::ServerStatusChanged(ServerState::Stopped));
+                                        win_util::show_info("Update Complete", &msg);
+                                        if was_running {
+                                            let _ = chk_proxy.send_event(UserEvent::StartServer);
+                                        }
+                                    }
+                                    Err(err) => {
+                                        {
+                                            let mut s = chk_shared.lock().unwrap();
+                                            s.status = ServerState::Stopped;
+                                        }
+                                        let _ = chk_proxy.send_event(UserEvent::ServerStatusChanged(ServerState::Stopped));
+                                        win_util::show_error("Update Failed", &err);
+                                        if was_running {
+                                            let _ = chk_proxy.send_event(UserEvent::StartServer);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+                UserEvent::UpdateUiSync => {
+                    let (status, port, use_tls, lan, autostart, upd, base_dir) = {
+                        let s = shared.lock().unwrap();
+                        (s.status.clone(), s.port, s.use_tls, s.lan_url.clone(), s.autostart, s.update_tag.clone(), s.base_dir.clone())
+                    };
+                    sync_tray(&status, &lan, autostart, &upd);
+                    sync_webview(&mut active_ui, &status, port, use_tls, &lan, autostart, &upd, &base_dir);
                 }
                 UserEvent::UpdateAvailable(tag, url) => {
                     let (status, port, use_tls, lan, autostart, base_dir) = {

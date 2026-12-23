@@ -165,6 +165,232 @@ New-NetFirewallRule -DisplayName $r2 -Direction Inbound -Protocol TCP -LocalPort
     }
 }
 
+pub struct RepoUpdateStatus {
+    pub mode: String, // "git" or "github-api"
+    pub branch: String,
+    pub behind_count: usize,
+    pub updates_available: bool,
+    pub commits: Vec<String>,
+    pub exe_changed: bool,
+    pub repo_url: String,
+    pub summary: String,
+}
+
+fn find_git_exe() -> Option<PathBuf> {
+    for c in [
+        r"C:\Program Files\Git\cmd\git.exe",
+        r"C:\Program Files\Git\bin\git.exe",
+    ] {
+        let p = PathBuf::from(c);
+        if p.exists() {
+            return Some(p);
+        }
+    }
+    if Command::new("git")
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+    {
+        return Some(PathBuf::from("git"));
+    }
+    None
+}
+
+fn run_git(git: &Path, base_dir: &Path, args: &[&str]) -> Result<String, String> {
+    let out = Command::new(git)
+        .args(args)
+        .current_dir(base_dir)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("Failed to run git: {}", e))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        Err(if err.is_empty() {
+            "git command failed".to_string()
+        } else {
+            err
+        })
+    }
+}
+
+pub fn check_repo_updates(base_dir: &Path, current_version: &str) -> Result<RepoUpdateStatus, String> {
+    const REPO_URL: &str = "https://github.com/aayushhdhande/Unified-Control-System";
+
+    if base_dir.join(".git").exists() {
+        if let Some(git) = find_git_exe() {
+            let branch_raw = run_git(&git, base_dir, &["rev-parse", "--abbrev-ref", "HEAD"])
+                .unwrap_or_else(|_| "main".to_string());
+            let branch = if branch_raw == "HEAD" || branch_raw.is_empty() {
+                "main".to_string()
+            } else {
+                branch_raw
+            };
+            let local_commit = run_git(&git, base_dir, &["rev-parse", "--short", "HEAD"])
+                .unwrap_or_default();
+            run_git(&git, base_dir, &["fetch", "--quiet", "origin", &branch])?;
+            let remote_ref = format!("origin/{}", branch);
+            let range = format!("HEAD..{}", remote_ref);
+            let count_str = run_git(&git, base_dir, &["rev-list", "--count", &range])
+                .unwrap_or_else(|_| "0".to_string());
+            let behind_count = count_str.parse::<usize>().unwrap_or(0);
+            let commits: Vec<String> = if behind_count > 0 {
+                run_git(&git, base_dir, &["log", "--format=%h %s", "-n", "6", &range])
+                    .unwrap_or_default()
+                    .lines()
+                    .map(|l| l.trim().to_string())
+                    .filter(|l| !l.is_empty())
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let exe_changed = if behind_count > 0 {
+                run_git(&git, base_dir, &["diff", "--name-only", &range])
+                    .unwrap_or_default()
+                    .lines()
+                    .any(|l| l.trim().eq_ignore_ascii_case("UnifiedControlSystem.exe"))
+            } else {
+                false
+            };
+            let summary = if behind_count > 0 {
+                format!(
+                    "{} new update{} available on origin/{}.",
+                    behind_count,
+                    if behind_count == 1 { "" } else { "s" },
+                    branch
+                )
+            } else {
+                format!("Already up to date ({} @ {}).", branch, local_commit)
+            };
+            return Ok(RepoUpdateStatus {
+                mode: "git".to_string(),
+                branch,
+                behind_count,
+                updates_available: behind_count > 0,
+                commits,
+                exe_changed,
+                repo_url: REPO_URL.to_string(),
+                summary,
+            });
+        }
+    }
+
+    // Fallback for non-git installs: check latest GitHub release
+    if let Some((tag, url)) = check_latest_github_release(current_version) {
+        return Ok(RepoUpdateStatus {
+            mode: "github-api".to_string(),
+            branch: "main".to_string(),
+            behind_count: 1,
+            updates_available: true,
+            commits: vec![format!("Latest release: {}", tag)],
+            exe_changed: true,
+            repo_url: url,
+            summary: format!("Release {} is available on GitHub.", tag),
+        });
+    }
+
+    Ok(RepoUpdateStatus {
+        mode: "github-api".to_string(),
+        branch: "main".to_string(),
+        behind_count: 0,
+        updates_available: false,
+        commits: Vec::new(),
+        exe_changed: false,
+        repo_url: REPO_URL.to_string(),
+        summary: format!("No newer release found (v{}).", current_version),
+    })
+}
+
+pub fn pull_repo_updates(base_dir: &Path, branch: &str, node_exe: Option<&Path>) -> Result<String, String> {
+    let git = find_git_exe().ok_or_else(|| "Git was not found on this PC.".to_string())?;
+    let prev = run_git(&git, base_dir, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
+    let remote_ref = format!("origin/{}", branch);
+    let range = format!("HEAD..{}", remote_ref);
+    let incoming: Vec<String> = run_git(&git, base_dir, &["diff", "--name-only", &range])
+        .unwrap_or_default()
+        .lines()
+        .map(|l| l.trim().replace('\\', "/"))
+        .filter(|l| !l.is_empty())
+        .collect();
+
+    if incoming.iter().any(|f| f.eq_ignore_ascii_case("UnifiedControlSystem.exe")) {
+        return Err(
+            "This update includes a new UnifiedControlSystem.exe, which cannot overwrite itself while running.\n\nQuit the app from the tray and run `git pull` (or download the updated exe from GitHub)."
+                .to_string(),
+        );
+    }
+
+    run_git(&git, base_dir, &["pull", "--ff-only", "origin", branch])?;
+
+    let deps_changed = incoming.iter().any(|f| f == "package.json" || f == "package-lock.json");
+    let native_changed = incoming.iter().any(|f| f.starts_with("server/native/") && !f.ends_with(".exe"));
+    let web_changed = incoming.iter().any(|f| {
+        f.starts_with("src/")
+            || f.starts_with("public/")
+            || f == "index.html"
+            || f == "vite.config.ts"
+            || f == "tsconfig.json"
+            || f == "package.json"
+    });
+
+    let npm_cmd = node_exe
+        .and_then(|n| n.parent())
+        .map(|d| d.join("npm.cmd"))
+        .filter(|p| p.exists())
+        .unwrap_or_else(|| PathBuf::from("npm.cmd"));
+
+    let mut notes: Vec<&str> = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
+
+    if deps_changed {
+        let ok = Command::new(&npm_cmd)
+            .args(["install", "--no-audit", "--no-fund"])
+            .current_dir(base_dir)
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if ok { notes.push("dependencies installed"); } else { warnings.push("npm install failed".to_string()); }
+    }
+    if web_changed {
+        let ok = Command::new(&npm_cmd)
+            .args(["run", "build:web"])
+            .current_dir(base_dir)
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if ok { notes.push("web UI rebuilt"); } else { warnings.push("web rebuild failed".to_string()); }
+    }
+    if native_changed {
+        let ok = Command::new(&npm_cmd)
+            .args(["run", "build:native"])
+            .current_dir(base_dir)
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if ok { notes.push("native helpers rebuilt"); } else { warnings.push("native rebuild failed".to_string()); }
+    }
+
+    let cur = run_git(&git, base_dir, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
+    let mut msg = format!("Updated {} → {}.", prev, cur);
+    if !notes.is_empty() {
+        msg.push_str(&format!("\nCompleted: {}.", notes.join(", ")));
+    }
+    if !warnings.is_empty() {
+        msg.push_str(&format!("\nWarnings: {}.", warnings.join(", ")));
+    }
+    Ok(msg)
+}
+
 pub fn check_latest_github_release(current_version: &str) -> Option<(String, String)> {
     let ps = "try { $r = Invoke-RestMethod -Uri 'https://api.github.com/repos/aayushhdhande/Unified-Control-System/releases/latest' -Headers @{'User-Agent'='UCS-Desktop'} -TimeoutSec 6; if ($r.tag_name) { Write-Output ($r.tag_name + '|' + $r.html_url) } } catch {}";
     let out = Command::new("powershell.exe")

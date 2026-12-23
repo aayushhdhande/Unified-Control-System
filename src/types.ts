@@ -318,4 +318,44 @@ export interface HostProfile {
   endpoints?: ConnectionEndpoint[];
 }
 
+export interface UpdateCommitItem {
+  sha: string;
+  subject: string;
+}
+
+export interface UpdateCheckResult {
+  ok: boolean;
+  mode?: 'git' | 'github-api';
+  version?: string;
+  branch?: string;
+  localCommit?: string;
+  remoteCommit?: string;
+  behindCount?: number;
+  updatesAvailable?: boolean;
+  commits?: UpdateCommitItem[];
+  dirtyFiles?: string[];
+  canPull?: boolean;
+  repoUrl?: string;
+  message?: string;
+  error?: string;
+}
+
+export interface UpdatePullResult {
+  ok: boolean;
+  alreadyUpToDate?: boolean;
+  branch?: string;
+  previousCommit?: string;
+  currentCommit?: string;
+  version?: string;
+  updatedFiles?: string[];
+  depsInstalled?: boolean;
+  webRebuilt?: boolean;
+  nativeRebuilt?: boolean;
+  restartRequired?: boolean;
+  launcherChanged?: boolean;
+  warnings?: string[];
+  message?: string;
+  error?: string;
+}
+
 export type PowerAction = 'lock' | 'sleep' | 'hibernate' | 'restart' | 'shutdown' | 'displayoff' | 'abort';

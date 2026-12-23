@@ -11,6 +11,7 @@ import { winControl } from './audio.js';
 import { mediaService } from './media.js';
 import { appsService } from './apps.js';
 import { systemService } from './system.js';
+import { updaterService } from './updater.js';
 import { sanitizeUploadFilename, validateSafeWebhookUrl } from './security.js';
 
 const app = express();
@@ -724,6 +725,23 @@ app.post('/api/devices/laptop/macro', async (req, res) => {
 app.post('/api/wol', async (req, res) => {
   const result = await systemService.sendWakeOnLan(req.body?.mac, req.body?.broadcast || '255.255.255.255');
   res.status(result?.ok ? 200 : 400).json(result);
+});
+
+// Host-only GitHub update check & pull (localhost / desktop exe only)
+app.get('/api/system/updates/check', async (req, res) => {
+  if (!req.auth.isHost) {
+    return res.status(403).json({ ok: false, error: 'Check for updates directly on your laptop.' });
+  }
+  const result = await updaterService.checkForUpdates();
+  res.status(result.ok ? 200 : 502).json(result);
+});
+
+app.post('/api/system/updates/pull', async (req, res) => {
+  if (!req.auth.isHost) {
+    return res.status(403).json({ ok: false, error: 'Install updates directly on your laptop.' });
+  }
+  const result = await updaterService.applyUpdate();
+  res.status(result.ok ? 200 : (result.status || 400)).json(result);
 });
 
 // Open URL on laptop (uses preferred browser with automatic fallback to Windows default)
