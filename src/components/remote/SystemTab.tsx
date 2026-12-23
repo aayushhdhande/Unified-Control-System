@@ -10,6 +10,7 @@ import {
   MonitorOff,
   Moon,
   Power,
+  Presentation,
   RefreshCw,
   RotateCcw,
   Sun,
@@ -65,6 +66,7 @@ export function SystemTab({
   commitBrightness,
   handleOpenUrl,
   onRequestPower,
+  onOpenPresentation,
   onRefresh,
   showToast,
 }: {
@@ -79,6 +81,7 @@ export function SystemTab({
   commitBrightness: (val: number) => void;
   handleOpenUrl: (e: React.FormEvent) => void;
   onRequestPower: (action: Exclude<PowerAction, 'abort'>) => void;
+  onOpenPresentation: () => void;
   onRefresh: () => void;
   showToast: (text: string, kind?: 'info' | 'success' | 'error') => void;
 }) {
@@ -446,6 +449,18 @@ export function SystemTab({
             ))}
           </div>
         )}
+      </div>
+
+      {/* Presentation & Macros */}
+      <div className="sheet-group">
+        <button type="button" className="sheet-row" onClick={onOpenPresentation}>
+          <span className="sheet-row-icon"><Presentation size={18} strokeWidth={1.8} /></span>
+          <span className="sheet-row-text">
+            <span className="sheet-row-title">Presentation &amp; Macros</span>
+            <span className="sheet-row-sub">Slide controls, blank screen, timer &amp; shortcuts</span>
+          </span>
+          <ChevronRight size={16} strokeWidth={1.8} className="sheet-row-chevron" />
+        </button>
       </div>
 
       {/* Power Controls */}

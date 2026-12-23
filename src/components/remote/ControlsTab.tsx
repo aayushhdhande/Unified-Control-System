@@ -6,7 +6,6 @@ import {
   Pause,
   Play,
   Plus,
-  Presentation,
   RotateCcw,
   RotateCw,
   SkipBack,
@@ -36,7 +35,6 @@ export function ControlsTab({
   handleSwitchDesktop,
   onOpenApps,
   onOpenMixer,
-  onOpenPresentation,
   onMouse,
   onKeyboard,
   onRefresh,
@@ -56,7 +54,6 @@ export function ControlsTab({
   handleSwitchDesktop: (idx: number) => void;
   onOpenApps: () => void;
   onOpenMixer: () => void;
-  onOpenPresentation: () => void;
   onMouse: (payload: MousePayload) => void;
   onKeyboard: (payload: KeyboardPayload) => void;
   onRefresh: () => void;
@@ -173,7 +170,7 @@ export function ControlsTab({
           </button>
         </div>
 
-        <div className="remote-action-pair" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+        <div className="remote-action-pair">
           <button
             type="button"
             className="remote-flat-action"
@@ -181,10 +178,6 @@ export function ControlsTab({
           >
             <Monitor size={16} strokeWidth={1.85} />
             <span>Desktop</span>
-          </button>
-          <button type="button" className="remote-flat-action" onClick={onOpenPresentation}>
-            <Presentation size={16} strokeWidth={1.85} />
-            <span>Present</span>
           </button>
           <button type="button" className="remote-flat-action" onClick={onOpenApps}>
             <Grid2x2 size={16} strokeWidth={1.85} />

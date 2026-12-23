@@ -288,7 +288,6 @@ export function LaptopModal({
             handleSwitchDesktop={handleSwitchDesktop}
             onOpenApps={() => setTab('apps')}
             onOpenMixer={() => setMixerOpen(true)}
-            onOpenPresentation={() => setPresentOpen(true)}
             onMouse={onMouse}
             onKeyboard={onKeyboard}
             onRefresh={onRefresh}
@@ -355,6 +354,7 @@ export function LaptopModal({
             commitBrightness={commitBrightness}
             handleOpenUrl={handleOpenUrl}
             onRequestPower={onRequestPower}
+            onOpenPresentation={() => setPresentOpen(true)}
             onRefresh={onRefresh}
             showToast={showToast}
           />
