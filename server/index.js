@@ -694,21 +694,6 @@ app.get('/api/devices/laptop/files/:name', (req, res) => {
   res.download(full, safe);
 });
 
-// On-demand Screen Peek JPEG capture
-app.get('/api/devices/laptop/screenshot', async (req, res) => {
-  const w = Number(req.query.w) || 960;
-  const q = Number(req.query.q) || 60;
-  const result = await winControl.captureScreenshot(w, q);
-  if (!result?.ok || !result.data) {
-    return res.status(500).json({ ok: false, error: result?.error || 'Screenshot unavailable.' });
-  }
-  const buf = Buffer.from(result.data, 'base64');
-  res.setHeader('Content-Type', result.mime || 'image/jpeg');
-  res.setHeader('X-Screen-Width', String(result.width || 0));
-  res.setHeader('X-Screen-Height', String(result.height || 0));
-  res.end(buf);
-});
-
 // Opt-in live System Telemetry & Process Manager Lite
 app.get('/api/devices/laptop/sysinfo', async (_req, res) => {
   const result = await winControl.getSysInfo();

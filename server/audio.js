@@ -164,12 +164,6 @@ class WinControlBridge {
     return this.send(`setclip ${b64}`, 3500);
   }
 
-  captureScreenshot(maxWidth = 960, quality = 60) {
-    const w = Math.max(320, Math.min(1920, Math.round(Number(maxWidth) || 960)));
-    const q = Math.max(15, Math.min(90, Math.round(Number(quality) || 60)));
-    return this.send(`screenshot ${w} ${q}`, 5000);
-  }
-
   setVolume(level) {
     const clamped = Math.max(0, Math.min(100, Math.round(Number(level) || 0)));
     return this.send(`setvol ${clamped}`);

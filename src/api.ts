@@ -265,16 +265,6 @@ export const api = {
     return data as { ok: boolean; filename: string; bytes: number; folder: string };
   },
   listDroppedFiles: () => request<{ ok: boolean; folder: string; files: DroppedFileItem[] }>('/api/devices/laptop/files'),
-  getScreenshotBlob: async (w = 960, q = 58): Promise<string> => {
-    const token = getStoredToken();
-    const headers: Record<string, string> = {};
-    if (token) headers.Authorization = `Bearer ${token}`;
-    const target = `${activeApiBase}/api/devices/laptop/screenshot?w=${w}&q=${q}&t=${Date.now()}`;
-    const res = await fetch(target, { headers, cache: 'no-store' });
-    if (!res.ok) throw new Error('Screen capture unavailable');
-    const blob = await res.blob();
-    return URL.createObjectURL(blob);
-  },
   getSysInfo: () => request<SysInfoState>('/api/devices/laptop/sysinfo'),
   getProcesses: () => request<{ ok: boolean; processes: ProcessItem[] }>('/api/devices/laptop/processes'),
   killProcess: (pid: number) =>

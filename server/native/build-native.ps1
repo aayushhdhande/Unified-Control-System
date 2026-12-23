@@ -14,7 +14,7 @@ if (-not (Test-Path $cscPath)) {
 
 $winControlSrc = Join-Path $scriptDir 'WinControl.cs'
 $winControlOut = Join-Path $scriptDir 'WinControl.exe'
-& $cscPath /nologo /optimize+ /reference:System.Management.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /target:exe /out:$winControlOut $winControlSrc
+& $cscPath /nologo /optimize+ /reference:System.Management.dll /reference:System.Windows.Forms.dll /target:exe /out:$winControlOut $winControlSrc
 if ($LASTEXITCODE -ne 0) { throw "Failed to compile WinControl.exe (exit $LASTEXITCODE)" }
 Write-Output "Built $winControlOut"
 

@@ -152,14 +152,6 @@
   pointer-events: none;
 }
 
-.inline-trackpad-surface.has-peek .inline-trackpad-hint {
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.62);
-  color: rgba(255, 255, 255, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-}
-
 .trackpad-overlay-tools {
   position: absolute;
   top: 9px;

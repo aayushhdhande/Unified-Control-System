@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, Keyboard, Send, Settings2, X } from 'lucide-react';
-import { api } from '../api';
+import { Keyboard, Send, Settings2, X } from 'lucide-react';
 import { triggerHapticTick } from '../utils/color';
 import type { KeyboardPayload, MousePayload } from './TrackpadModal';
 
@@ -66,8 +65,6 @@ export function InlineTrackpad({
   const [rippleLabel, setRippleLabel] = useState('');
   const [kbdOpen, setKbdOpen] = useState(autoFocusKeyboard);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [peekEnabled, setPeekEnabled] = useState(false);
-  const [peekUrl, setPeekUrl] = useState('');
   const [draftText, setDraftText] = useState('');
 
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -109,40 +106,6 @@ export function InlineTrackpad({
       window.setTimeout(() => inputRef.current?.focus(), 60);
     }
   }, [kbdOpen]);
-
-  // On-demand Screen Peek capture ONLY while toggled ON
-  useEffect(() => {
-    if (!peekEnabled) {
-      setPeekUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return '';
-      });
-      return;
-    }
-    let cancelled = false;
-    let currentObjUrl = '';
-    const fetchFrame = async () => {
-      try {
-        const nextUrl = await api.getScreenshotBlob(800, 52);
-        if (cancelled) {
-          URL.revokeObjectURL(nextUrl);
-          return;
-        }
-        if (currentObjUrl) URL.revokeObjectURL(currentObjUrl);
-        currentObjUrl = nextUrl;
-        setPeekUrl(nextUrl);
-      } catch {
-        // Ignore transient capture errors
-      }
-    };
-    fetchFrame();
-    const timer = window.setInterval(fetchFrame, 1200);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-      if (currentObjUrl) URL.revokeObjectURL(currentObjUrl);
-    };
-  }, [peekEnabled]);
 
   useEffect(() => {
     return () => {
@@ -355,36 +318,18 @@ export function InlineTrackpad({
   return (
     <div className="inline-trackpad-wrap" role="group" aria-label="Laptop Trackpad">
       <div
-        className={`inline-trackpad-surface ${touching ? 'touching' : ''} ${dragLocked ? 'dragging' : ''} ${peekEnabled && peekUrl ? 'has-peek' : ''}`}
+        className={`inline-trackpad-surface ${touching ? 'touching' : ''} ${dragLocked ? 'dragging' : ''}`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}
         onPointerCancel={handlePointerEnd}
         onContextMenu={(e) => e.preventDefault()}
-        style={
-          peekEnabled && peekUrl
-            ? { backgroundImage: `url(${peekUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' }
-            : undefined
-        }
       >
         <div
           className="trackpad-overlay-tools"
           onPointerDown={(e) => e.stopPropagation()}
           onPointerUp={(e) => e.stopPropagation()}
         >
-          <button
-            type="button"
-            className={`inline-trackpad-kbd-btn ${peekEnabled ? 'active' : ''}`}
-            aria-label={peekEnabled ? 'Hide screen peek' : 'Peek laptop screen'}
-            aria-pressed={peekEnabled}
-            title="Peek Screen"
-            onClick={(e) => {
-              e.stopPropagation();
-              setPeekEnabled((v) => !v);
-            }}
-          >
-            {peekEnabled ? <EyeOff size={15} strokeWidth={1.85} /> : <Eye size={15} strokeWidth={1.85} />}
-          </button>
           <button
             type="button"
             className={`inline-trackpad-kbd-btn ${settingsOpen ? 'active' : ''}`}
@@ -414,7 +359,7 @@ export function InlineTrackpad({
         </div>
 
         <div className="inline-trackpad-hint">
-          {rippleLabel || (dragLocked ? 'Dragging…' : peekEnabled ? 'Live Peek · Tap / Scroll / Pinch' : 'Trackpad · Scroll · Pinch')}
+          {rippleLabel || (dragLocked ? 'Dragging…' : 'Trackpad · Scroll · Pinch')}
         </div>
       </div>
 

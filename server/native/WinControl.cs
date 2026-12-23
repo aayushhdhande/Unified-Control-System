@@ -1,9 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Management;
@@ -997,64 +994,6 @@ internal static class WinControl
         return "{\"ok\":true}";
     }
 
-    private static string HandleScreenshot(int maxWidth, int quality)
-    {
-        try
-        {
-            maxWidth = Math.Max(320, Math.Min(1920, maxWidth));
-            quality = Math.Max(15, Math.Min(90, quality));
-            Rectangle bounds = Screen.PrimaryScreen.Bounds;
-            int outW = bounds.Width > maxWidth ? maxWidth : bounds.Width;
-            int outH = (int)Math.Round(bounds.Height * ((double)outW / bounds.Width));
-
-            using (var full = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb))
-            {
-                using (var g = Graphics.FromImage(full))
-                {
-                    g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size);
-                }
-                using (var resized = new Bitmap(outW, outH, PixelFormat.Format24bppRgb))
-                {
-                    using (var rg = Graphics.FromImage(resized))
-                    {
-                        rg.InterpolationMode = InterpolationMode.Bilinear;
-                        rg.DrawImage(full, 0, 0, outW, outH);
-                    }
-                    ImageCodecInfo jpegCodec = null;
-                    ImageCodecInfo[] codecs = ImageCodecInfo.GetImageEncoders();
-                    for (int i = 0; i < codecs.Length; i++)
-                    {
-                        if (codecs[i].FormatID == ImageFormat.Jpeg.Guid) { jpegCodec = codecs[i]; break; }
-                    }
-                    using (var ms = new MemoryStream())
-                    {
-                        if (jpegCodec != null)
-                        {
-                            var encParams = new EncoderParameters(1);
-                            encParams.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)quality);
-                            resized.Save(ms, jpegCodec, encParams);
-                            encParams.Dispose();
-                        }
-                        else
-                        {
-                            resized.Save(ms, ImageFormat.Jpeg);
-                        }
-                        string b64 = Convert.ToBase64String(ms.ToArray());
-                        return string.Format(
-                            CultureInfo.InvariantCulture,
-                            "{{\"ok\":true,\"width\":{0},\"height\":{1},\"mime\":\"image/jpeg\",\"data\":\"{2}\"}}",
-                            outW, outH, b64
-                        );
-                    }
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            return "{\"ok\":false,\"error\":\"" + EscapeJson(ex.Message) + "\"}";
-        }
-    }
-
     private static ulong FileTimeToUlong(FILETIME ft)
     {
         return (((ulong)ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
@@ -1706,14 +1645,6 @@ internal static class WinControl
         }
         if (cmd == "getclip") return HandleGetClipboard();
         if (cmd == "setclip") return HandleSetClipboard(arg);
-        if (cmd == "screenshot")
-        {
-            string[] parts = arg.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-            int w = 960; int q = 62;
-            if (parts.Length >= 1) int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out w);
-            if (parts.Length >= 2) int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out q);
-            return HandleScreenshot(w, q);
-        }
         if (cmd == "focus" && arg.Length > 0)
         {
             long hwndVal;

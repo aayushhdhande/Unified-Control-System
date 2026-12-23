@@ -130,7 +130,7 @@ describe('authManager security & roles', () => {
     assert.equal(authManager.canAccessRoute(mediaAuth, 'POST', '/devices/laptop/volume').allowed, true);
     assert.equal(authManager.canAccessRoute(mediaAuth, 'POST', '/devices/laptop/power').allowed, false);
     assert.equal(authManager.canAccessRoute(mediaAuth, 'POST', '/devices/laptop/clipboard').allowed, false);
-    assert.equal(authManager.canAccessRoute(mediaAuth, 'GET', '/devices/laptop/screenshot').allowed, false);
+    assert.equal(authManager.canAccessRoute(mediaAuth, 'GET', '/devices/laptop/sysinfo').allowed, false);
   });
 
   it('creates, verifies, and revokes scoped API keys', () => {
