@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ArrowRight, Laptop, Smartphone, Tablet } from 'lucide-react';
+import { ArrowRight, Globe, Laptop, Smartphone, Tablet } from 'lucide-react';
 import { api } from '../api';
+import type { BrowserId } from '../types';
 
 type CompanionChoice = 'iphone' | 'ipad' | 'android';
 
@@ -25,6 +26,7 @@ export function SetupScreen({
   const [laptopName, setLaptopName] = useState(detectedHostname || 'Windows Laptop');
   const [deviceType, setDeviceType] = useState<CompanionChoice>('iphone');
   const [deviceName, setDeviceName] = useState('iPhone');
+  const [preferredBrowser, setPreferredBrowser] = useState<BrowserId>('brave');
   const [saving, setSaving] = useState(false);
 
   const previewRoom = roomEdited
@@ -52,6 +54,7 @@ export function SetupScreen({
         laptopName: laptopName.trim() || detectedHostname || 'Windows Laptop',
         companionType: deviceType,
         companionName: deviceName.trim(),
+        preferredBrowser,
       });
       showToast('Setup complete!', 'success');
       onComplete();
@@ -149,6 +152,24 @@ export function SetupScreen({
               maxLength={36}
             />
           </div>
+
+          <label className="stack-sm" style={{ gap: 5 }}>
+            <span className="row muted" style={{ fontWeight: 600, gap: 6 }}>
+              <Globe size={14} strokeWidth={1.8} />
+              Preferred Browser for Links
+            </span>
+            <select
+              className="input-field"
+              value={preferredBrowser}
+              onChange={(e) => setPreferredBrowser(e.target.value as BrowserId)}
+            >
+              <option value="brave">Brave Browser</option>
+              <option value="default">Windows Default Browser</option>
+              <option value="chrome">Google Chrome</option>
+              <option value="edge">Microsoft Edge</option>
+              <option value="firefox">Firefox</option>
+            </select>
+          </label>
         </div>
 
         <button type="submit" className="pill-btn primary" disabled={saving} style={{ width: '100%' }}>

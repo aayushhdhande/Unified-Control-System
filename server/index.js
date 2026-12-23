@@ -383,6 +383,9 @@ app.post('/api/setup', (req, res) => {
     ? req.body.companionType
     : 'iphone';
   const companionLabel = String(req.body?.companionName || '').trim().slice(0, 36);
+  const preferredBrowser = ['default', 'brave', 'chrome', 'edge', 'firefox'].includes(req.body?.preferredBrowser)
+    ? req.body.preferredBrowser
+    : 'brave';
 
   const defaultRoom = ownerName ? `${ownerName}'s Room` : 'My Room';
   const finalRoom = roomInput || defaultRoom;
@@ -426,6 +429,7 @@ app.post('/api/setup', (req, res) => {
   configStore.patch({
     setupComplete: true,
     homeName: finalRoom,
+    preferredBrowser,
     laptopDevice: { ...cfg.laptopDevice, name: finalLaptop },
     companionDevices: [nextCompanion],
   });

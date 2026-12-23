@@ -171,9 +171,11 @@ export function SystemTab({
   };
 
   const preferredLabel =
-    config.preferredBrowser && config.preferredBrowser !== 'default'
-      ? config.preferredBrowser.charAt(0).toUpperCase() + config.preferredBrowser.slice(1)
-      : 'Brave';
+    config.preferredBrowser === 'default'
+      ? 'Browser'
+      : config.preferredBrowser
+        ? config.preferredBrowser.charAt(0).toUpperCase() + config.preferredBrowser.slice(1)
+        : 'Brave';
 
   return (
     <div className="stack-md">

@@ -201,6 +201,7 @@ export const api = {
     laptopName: string;
     companionType: 'iphone' | 'ipad' | 'android';
     companionName?: string;
+    preferredBrowser?: BrowserId;
   }) => request<{ ok: boolean; config: PublicConfig }>('/api/setup', { method: 'POST', body: JSON.stringify(payload) }),
 
   media: (action: 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 'stop' | 'seek', positionSec?: number) =>

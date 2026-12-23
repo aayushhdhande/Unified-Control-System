@@ -422,7 +422,6 @@ class SystemService {
         results.push({
           step: step.type,
           ...appsService.openUrl(step.url, {
-            browser: 'brave',
             newWindow: Boolean(step.newWindow),
             fullscreen: Boolean(step.fullscreen),
           }),
