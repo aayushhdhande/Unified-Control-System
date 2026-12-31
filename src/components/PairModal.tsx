@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Check, Copy, RefreshCw, ShieldCheck, Smartphone, X } from 'lucide-react';
 import { api, detectDeviceInfo, getLocalDeviceId, getLocalDeviceName, setLocalDeviceName, setStoredToken } from '../api';
 import type { PairingBundle } from '../types';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 
 export function HostPairModal({
   open,
@@ -15,6 +16,7 @@ export function HostPairModal({
   const [bundle, setBundle] = useState<PairingBundle | null>(null);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const dialogRef = useDialogFocus<HTMLDivElement>(open, onClose);
 
   const load = async () => {
     try {
@@ -56,7 +58,14 @@ export function HostPairModal({
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Pair Phone or iPad" onClick={onClose}>
-      <div className="modal-sheet" style={{ maxWidth: 440, textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        className="modal-sheet"
+        style={{ maxWidth: 440, textAlign: 'center' }}
+        tabIndex={-1}
+        data-dialog-autofocus
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="sheet-handle" />
         <div className="modal-header">
           <div className="modal-title-wrap" style={{ textAlign: 'left' }}>
@@ -169,6 +178,7 @@ export function PairGateScreen({
 
         <input
           className="input-field"
+          aria-label="6-digit pairing PIN"
           style={{ textAlign: 'center', fontSize: 28, letterSpacing: '0.24em', fontWeight: 700 }}
           placeholder="000000"
           inputMode="numeric"
@@ -180,6 +190,7 @@ export function PairGateScreen({
 
         <input
           className="input-field"
+          aria-label="This device's name"
           placeholder="Device name (e.g., My iPhone)"
           value={deviceName}
           onChange={(e) => setDeviceName(e.target.value)}

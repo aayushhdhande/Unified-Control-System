@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import type { AppItem, SceneAction, SceneActionType, SceneItem } from '../types';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 
 const ICON_OPTIONS = [
   { id: 'sparkles', label: 'Sparkles', Icon: Sparkles },
@@ -236,8 +237,11 @@ export function SceneBuilderModal({
   const [recordingIdx, setRecordingIdx] = useState<number | null>(null);
   const [recordingPreview, setRecordingPreview] = useState<string>('');
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const dialogRef = useDialogFocus<HTMLDivElement>(open, onClose);
 
   useEffect(() => {
+    setConfirmDelete(false);
     if (!open) {
       setRecordingIdx(null);
       setRecordingPreview('');
@@ -372,12 +376,25 @@ export function SceneBuilderModal({
   };
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={editingScene ? 'Edit Scene' : 'New Scene'} onClick={onClose}>
-      <div className="modal-sheet" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-handle" />
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={editingScene ? `Edit Scene: ${editingScene.name}` : 'New Scene'}
+      onClick={onClose}
+    >
+      <div
+        ref={dialogRef}
+        className="modal-sheet"
+        style={{ maxWidth: 560 }}
+        tabIndex={-1}
+        data-dialog-autofocus
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="sheet-handle" aria-hidden="true" />
         <div className="modal-header">
           <div className="modal-title-wrap">
-            <div className="tile-icon-badge" style={{ background: color }}>
+            <div className="tile-icon-badge" style={{ background: color }} aria-hidden="true">
               {(() => {
                 const match = ICON_OPTIONS.find((i) => i.id === icon) || ICON_OPTIONS[0];
                 const Icon = match.Icon;
@@ -389,7 +406,7 @@ export function SceneBuilderModal({
               <p className="modal-subtitle">Chain actions in order, just like Shortcuts</p>
             </div>
           </div>
-          <button className="icon-circle-btn" onClick={onClose} aria-label="Close">
+          <button type="button" className="icon-circle-btn" onClick={onClose} aria-label="Close">
             <X size={18} />
           </button>
         </div>
@@ -399,6 +416,7 @@ export function SceneBuilderModal({
             className="input-field"
             style={{ fontSize: 16, fontWeight: 650 }}
             placeholder="Scene name (e.g., Study Mode)"
+            aria-label="Scene name"
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={40}
@@ -407,40 +425,39 @@ export function SceneBuilderModal({
 
           {/* Color & Icon Pickers */}
           <div className="stack-sm">
-            <div className="row-wrap">
-              {COLOR_OPTIONS.map((c) => (
+            <div className="row-wrap scene-color-row" role="group" aria-label="Scene color">
+              {COLOR_OPTIONS.map((c, i) => (
                 <button
                   key={c}
                   type="button"
-                  aria-label={`Color ${c}`}
+                  className="scene-color-swatch"
+                  aria-label={`Scene color ${i + 1}`}
+                  aria-pressed={color === c}
                   onClick={() => setColor(c)}
                   style={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: '50%',
-                    border: color === c ? '3px solid #ffffff' : '2px solid transparent',
+                    border: color === c ? '2px solid #ffffff' : '2px solid transparent',
                     background: c,
                     boxShadow: '0 4px 10px rgba(0,0,0,0.22)',
                   }}
                 />
               ))}
             </div>
-            <div className="row-wrap">
+            <div className="row-wrap" role="group" aria-label="Scene icon">
               {ICON_OPTIONS.map(({ id, label, Icon }) => (
                 <button
                   key={id}
                   type="button"
                   title={label}
+                  aria-label={label}
+                  aria-pressed={icon === id}
                   onClick={() => setIcon(id)}
                   className="icon-circle-btn"
                   style={{
-                    width: 38,
-                    height: 38,
                     background: icon === id ? 'var(--active-tile-bg)' : undefined,
                     color: icon === id ? 'var(--active-tile-ink)' : undefined,
                   }}
                 >
-                  <Icon size={16} />
+                  <Icon size={16} aria-hidden="true" />
                 </button>
               ))}
             </div>
@@ -476,32 +493,33 @@ export function SceneBuilderModal({
                         <div className="row" style={{ gap: 4 }}>
                           <button
                             type="button"
-                            className="icon-circle-btn"
-                            style={{ width: 30, height: 30 }}
+                            className="icon-circle-btn shortcut-step-action"
                             disabled={idx === 0}
                             onClick={() => moveStep(idx, -1)}
                             title="Move up"
+                            aria-label={`Move step ${idx + 1} up`}
                           >
-                            <ArrowUp size={13} />
+                            <ArrowUp size={13} aria-hidden="true" />
                           </button>
                           <button
                             type="button"
-                            className="icon-circle-btn"
-                            style={{ width: 30, height: 30 }}
+                            className="icon-circle-btn shortcut-step-action"
                             disabled={idx === steps.length - 1}
                             onClick={() => moveStep(idx, 1)}
                             title="Move down"
+                            aria-label={`Move step ${idx + 1} down`}
                           >
-                            <ArrowDown size={13} />
+                            <ArrowDown size={13} aria-hidden="true" />
                           </button>
                           <button
                             type="button"
-                            className="icon-circle-btn"
-                            style={{ width: 30, height: 30, color: '#fca5a5' }}
+                            className="icon-circle-btn shortcut-step-action"
+                            style={{ color: '#fca5a5' }}
                             onClick={() => removeStep(idx)}
                             title="Remove step"
+                            aria-label={`Remove step ${idx + 1}`}
                           >
-                            <Trash2 size={13} />
+                            <Trash2 size={13} aria-hidden="true" />
                           </button>
                         </div>
                       </div>
@@ -510,6 +528,7 @@ export function SceneBuilderModal({
                         {step.type === 'launchApp' && (
                           <select
                             className="input-field"
+                            aria-label="App to launch"
                             value={step.target || ''}
                             onChange={(e) => updateStep(idx, { target: e.target.value })}
                           >
@@ -526,12 +545,13 @@ export function SceneBuilderModal({
                             <input
                               className="input-field"
                               placeholder="https://example.com"
+                              aria-label="Website URL"
                               value={step.url || ''}
                               onChange={(e) => updateStep(idx, { url: e.target.value })}
                               required
                             />
                             <div className="row-wrap" style={{ gap: 16, fontSize: 13 }}>
-                              <label className="row" style={{ gap: 6, cursor: 'pointer' }}>
+                              <label className="row checkbox-row" style={{ gap: 6, cursor: 'pointer' }}>
                                 <input
                                   type="checkbox"
                                   checked={Boolean(step.newWindow)}
@@ -539,7 +559,7 @@ export function SceneBuilderModal({
                                 />
                                 New window
                               </label>
-                              <label className="row" style={{ gap: 6, cursor: 'pointer' }}>
+                              <label className="row checkbox-row" style={{ gap: 6, cursor: 'pointer' }}>
                                 <input
                                   type="checkbox"
                                   checked={Boolean(step.fullscreen)}
@@ -565,6 +585,7 @@ export function SceneBuilderModal({
                               max={30}
                               step={0.5}
                               style={{ maxWidth: 110 }}
+                              aria-label="Wait duration in seconds"
                               value={step.seconds ?? 2}
                               onChange={(e) => updateStep(idx, { seconds: Number(e.target.value) })}
                             />
@@ -579,6 +600,7 @@ export function SceneBuilderModal({
                               min={0}
                               max={100}
                               style={{ flex: 1, accentColor: '#0ea5e9' }}
+                              aria-label="Target laptop volume percentage"
                               value={Number(step.value ?? 50)}
                               onChange={(e) => updateStep(idx, { value: Number(e.target.value) })}
                             />
@@ -595,6 +617,7 @@ export function SceneBuilderModal({
                               min={0}
                               max={100}
                               style={{ flex: 1, accentColor: '#f59e0b' }}
+                              aria-label="Target screen brightness percentage"
                               value={Number(step.value ?? 60)}
                               onChange={(e) => updateStep(idx, { value: Number(e.target.value) })}
                             />
@@ -607,6 +630,7 @@ export function SceneBuilderModal({
                         {step.type === 'mute' && (
                           <select
                             className="input-field"
+                            aria-label="Mute or unmute laptop audio"
                             value={step.value ? 'true' : 'false'}
                             onChange={(e) => updateStep(idx, { value: e.target.value === 'true' })}
                           >
@@ -618,6 +642,7 @@ export function SceneBuilderModal({
                         {step.type === 'media' && (
                           <select
                             className="input-field"
+                            aria-label="Media command"
                             value={step.command || 'pause'}
                             onChange={(e) => updateStep(idx, { command: e.target.value })}
                           >
@@ -636,6 +661,7 @@ export function SceneBuilderModal({
                               <input
                                 className="input-field"
                                 placeholder="e.g., ctrl+shift+s, alt+left, f11"
+                                aria-label="Keyboard shortcut combo"
                                 value={recordingIdx === idx ? (recordingPreview || 'Press any key or combo…') : step.combo || ''}
                                 readOnly={recordingIdx === idx}
                                 onChange={(e) => updateStep(idx, { combo: e.target.value.toLowerCase() })}
@@ -648,6 +674,7 @@ export function SceneBuilderModal({
                                 type="button"
                                 className={`pill-btn pill-sm ${recordingIdx === idx ? 'primary' : ''}`}
                                 style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                                aria-pressed={recordingIdx === idx}
                                 onClick={() => {
                                   setRecordingPreview('');
                                   setRecordingIdx((prev) => (prev === idx ? null : idx));
@@ -666,6 +693,8 @@ export function SceneBuilderModal({
                                     type="button"
                                     className={`trackpad-key-chip ${active ? 'active' : ''}`}
                                     style={{ height: 26, padding: '0 8px', fontSize: 11, textTransform: 'capitalize' }}
+                                    aria-label={`${mod} modifier`}
+                                    aria-pressed={active}
                                     onClick={() => {
                                       setRecordingIdx(null);
                                       updateStep(idx, { combo: toggleShortcutModifier(step.combo, mod) });
@@ -685,6 +714,7 @@ export function SceneBuilderModal({
                                     style={{ height: 26, minWidth: 28, padding: '0 8px', fontSize: 13 }}
                                     title={arrow.name}
                                     aria-label={arrow.name}
+                                    aria-pressed={active}
                                     onClick={() => {
                                       setRecordingIdx(null);
                                       updateStep(idx, { combo: setShortcutMainKey(step.combo, arrow.key) });
@@ -702,6 +732,7 @@ export function SceneBuilderModal({
                                   type="button"
                                   className={`trackpad-key-chip ${step.combo === preset.combo ? 'active' : ''}`}
                                   style={{ height: 26, padding: '0 8px', fontSize: 11 }}
+                                  aria-pressed={step.combo === preset.combo}
                                   onClick={() => {
                                     setRecordingIdx(null);
                                     updateStep(idx, { combo: preset.combo });
@@ -746,6 +777,7 @@ export function SceneBuilderModal({
                         {step.type === 'power' && (
                           <select
                             className="input-field"
+                            aria-label="Power or screen action"
                             value={step.command || 'lock'}
                             onChange={(e) => updateStep(idx, { command: e.target.value })}
                           >
@@ -802,15 +834,44 @@ export function SceneBuilderModal({
             </div>
           </div>
 
-          <div className="row" style={{ marginTop: 4 }}>
-            {editingScene && (
+          {confirmDelete && editingScene && (
+            <div
+              className="list-row"
+              role="group"
+              aria-label="Confirm scene deletion"
+              style={{ gap: 10, flexWrap: 'wrap', borderColor: 'var(--danger-border)', background: 'var(--danger-bg)' }}
+            >
+              <span style={{ flex: '1 1 150px', fontSize: 13, lineHeight: 1.4 }}>
+                Delete “{editingScene.name}”? This can&apos;t be undone.
+              </span>
               <button
                 type="button"
-                className="pill-btn danger"
+                className="pill-btn pill-sm"
+                onClick={() => setConfirmDelete(false)}
+                disabled={saving}
+              >
+                Keep Scene
+              </button>
+              <button
+                type="button"
+                className="pill-btn danger pill-sm"
                 onClick={handleDelete}
                 disabled={saving}
               >
-                <Trash2 size={15} />
+                {saving ? 'Deleting…' : 'Confirm Delete'}
+              </button>
+            </div>
+          )}
+
+          <div className="row" style={{ marginTop: 4 }}>
+            {editingScene && !confirmDelete && (
+              <button
+                type="button"
+                className="pill-btn danger"
+                onClick={() => setConfirmDelete(true)}
+                disabled={saving}
+              >
+                <Trash2 size={15} aria-hidden="true" />
                 Delete
               </button>
             )}

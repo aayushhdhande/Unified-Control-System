@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, Keyboard, Send } from 'lucide-react';
 
 export type MousePayload = {
-  action: 'move' | 'click' | 'down' | 'up' | 'scroll' | 'hscroll' | 'zoom';
+  action: 'move' | 'click' | 'down' | 'up' | 'scroll' | 'hscroll';
   dx?: number;
   dy?: number;
-  delta?: number;
   button?: 'left' | 'right' | 'middle';
 };
 
@@ -47,6 +46,19 @@ const QUICK_KEYS: { label: string; key: string }[] = [
   { label: 'Ctrl+Z', key: 'undo' },
   { label: 'Alt+Tab', key: 'alttab' },
 ];
+
+const KEY_ARIA_LABELS: Record<string, string> = {
+  backspace: 'Backspace',
+  left: 'Left arrow',
+  up: 'Up arrow',
+  down: 'Down arrow',
+  right: 'Right arrow',
+  delete: 'Delete',
+  selectall: 'Select all',
+  copy: 'Copy',
+  paste: 'Paste',
+  undo: 'Undo',
+};
 
 export function TrackpadOverlay({
   open,
@@ -275,8 +287,8 @@ export function TrackpadOverlay({
   return (
     <div className="trackpad-page" role="region" aria-label="Laptop Trackpad">
       <header className="device-page-header">
-        <button className="icon-circle-btn" onClick={onClose} aria-label="Back to Remote">
-          <ChevronLeft size={22} />
+        <button type="button" className="icon-circle-btn" onClick={onClose} aria-label="Back to Remote">
+          <ChevronLeft size={22} aria-hidden="true" />
         </button>
         <div className="device-page-title-block">
           <h1 className="device-page-title">Trackpad</h1>
@@ -298,6 +310,7 @@ export function TrackpadOverlay({
             className="trackpad-sens-btn"
             onClick={cycleSensitivity}
             title="Change pointer speed"
+            aria-label={`Trackpad speed: ${SENS_LABEL[sensitivity]}. Change speed`}
           >
             {SENS_LABEL[sensitivity]}
           </button>
@@ -319,13 +332,14 @@ export function TrackpadOverlay({
         </div>
 
         {kbdOpen && (
-          <div className="trackpad-kbd-panel" aria-label="Type to Laptop">
+          <div className="trackpad-kbd-panel" role="group" aria-label="Type to Laptop">
             <form className="row" style={{ gap: 8 }} onSubmit={handleSendText}>
               <input
                 ref={inputRef}
                 className="input-field"
                 style={{ padding: '10px 13px', fontSize: 14 }}
                 placeholder="Type or dictate to laptop..."
+                aria-label="Text to type on laptop"
                 value={draftText}
                 onChange={(e) => setDraftText(e.target.value)}
                 autoComplete="off"
@@ -349,6 +363,7 @@ export function TrackpadOverlay({
                   key={item.key}
                   type="button"
                   className="trackpad-key-chip"
+                  aria-label={KEY_ARIA_LABELS[item.key] || item.label}
                   onClick={() => onKeyboard({ action: 'key', key: item.key })}
                 >
                   {item.label}

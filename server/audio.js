@@ -240,12 +240,6 @@ class WinControlBridge {
     return this.send(`mousehscroll ${d}`, 1500);
   }
 
-  mouseZoom(delta) {
-    const d = Math.max(-600, Math.min(600, Math.round(Number(delta) || 0)));
-    if (d === 0) return Promise.resolve({ ok: true });
-    return this.send(`mousezoom ${d}`, 1500);
-  }
-
   showDesktop() {
     return this.send('showdesktop', 2000);
   }

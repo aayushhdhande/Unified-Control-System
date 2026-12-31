@@ -44,11 +44,31 @@ import { InstallSheet } from './HomeSheets';
 export type AppearanceMode = 'dark' | 'light';
 
 const THEMES: { id: ThemeId; label: string; bg: string }[] = [
-  { id: 'midnight', label: 'Titanium', bg: 'radial-gradient(circle at 30% 20%, #1c222e 0%, #09090c 72%)' },
-  { id: 'twilight', label: 'Slate', bg: 'radial-gradient(circle at 30% 20%, #1e2a3b 0%, #0a0e14 72%)' },
-  { id: 'aurora', label: 'Mineral', bg: 'radial-gradient(circle at 30% 20%, #142c30 0%, #080d0e 72%)' },
-  { id: 'dusk', label: 'Graphite', bg: 'radial-gradient(circle at 30% 20%, #2a202c 0%, #0b090c 72%)' },
-  { id: 'morning', label: 'Silver', bg: 'linear-gradient(135deg,#d8d8de,#e8e8ed,#f5f5f7)' },
+  {
+    id: 'midnight',
+    label: 'Titanium',
+    bg: 'radial-gradient(circle at 22% 16%, #3872c6 0%, transparent 60%), radial-gradient(circle at 82% 86%, #5c429e 0%, transparent 62%), linear-gradient(155deg, #0c1426 0%, #111122 100%)',
+  },
+  {
+    id: 'twilight',
+    label: 'Slate',
+    bg: 'radial-gradient(circle at 20% 14%, #367ee0 0%, transparent 60%), radial-gradient(circle at 84% 78%, #389ac4 0%, transparent 58%), linear-gradient(160deg, #0a1428 0%, #100f24 100%)',
+  },
+  {
+    id: 'aurora',
+    label: 'Mineral',
+    bg: 'radial-gradient(circle at 18% 16%, #1c9a94 0%, transparent 60%), radial-gradient(circle at 82% 82%, #2c70b2 0%, transparent 62%), linear-gradient(160deg, #07191c 0%, #0a1418 100%)',
+  },
+  {
+    id: 'dusk',
+    label: 'Graphite',
+    bg: 'radial-gradient(circle at 20% 16%, #a44e78 0%, transparent 60%), radial-gradient(circle at 82% 76%, #ba6c40 0%, transparent 58%), linear-gradient(160deg, #170e1c 0%, #0e0a14 100%)',
+  },
+  {
+    id: 'morning',
+    label: 'Silver',
+    bg: 'radial-gradient(circle at 22% 18%, #ffffff 0%, transparent 58%), linear-gradient(140deg, #b8c2d6 0%, #dde2ec 54%, #ece6de 100%)',
+  },
 ];
 
 export interface PwaSettingsState {
@@ -115,6 +135,7 @@ export function SettingsView({
   const [batLow, setBatLow] = useState(state.config.batteryAlerts?.lowThreshold ?? 20);
   const [batHigh, setBatHigh] = useState(state.config.batteryAlerts?.highThreshold ?? 100);
   const [installSheetOpen, setInstallSheetOpen] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
 
   const [apiKeys, setApiKeys] = useState<ApiKeyItem[]>([]);
   const [newKeyLabel, setNewKeyLabel] = useState('');
@@ -190,6 +211,12 @@ export function SettingsView({
       .catch(() => {});
   }, [isHost]);
 
+  useEffect(() => {
+    if (!justSaved) return;
+    const timer = window.setTimeout(() => setJustSaved(false), 2400);
+    return () => window.clearTimeout(timer);
+  }, [justSaved]);
+
   const saveGeneral = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -209,6 +236,7 @@ export function SettingsView({
         relayUrl: relayUrl.trim(),
       });
       onRefresh();
+      setJustSaved(true);
       showToast('Settings saved', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to save', 'error');
@@ -266,64 +294,79 @@ export function SettingsView({
   };
 
   return (
-    <div className="stack-md">
-      {/* Appearance Toggle */}
-      <div className="glass-panel stack-sm">
-        <div className="row-between">
-          <div>
-            <strong style={{ fontSize: 16 }}>Appearance</strong>
-            <div className="muted" style={{ marginTop: 2 }}>
-              Translucent materials — saved on this device
+    <div className="settings-view stack-md">
+      <section className="settings-group" aria-labelledby="settings-appearance-heading">
+        <h2 id="settings-appearance-heading" className="settings-group-title">
+          Appearance
+        </h2>
+        <div className="settings-grid">
+          {/* Appearance Toggle */}
+          <div className="glass-panel stack-sm">
+            <div className="row-between">
+              <div>
+                <h3 className="panel-title">Appearance</h3>
+                <div className="muted" style={{ marginTop: 2 }}>
+                  Translucent materials — saved on this device
+                </div>
+              </div>
+              <span className="tile-badge-pill">{appearance === 'dark' ? 'Dark' : 'Light'}</span>
+            </div>
+            <div className="appearance-toggle" role="group" aria-label="Appearance Mode">
+              <button
+                type="button"
+                className={appearance === 'dark' ? 'active' : ''}
+                aria-pressed={appearance === 'dark'}
+                onClick={() => onAppearanceChange('dark')}
+              >
+                <Moon size={16} strokeWidth={1.85} aria-hidden="true" />
+                Dark
+              </button>
+              <button
+                type="button"
+                className={appearance === 'light' ? 'active' : ''}
+                aria-pressed={appearance === 'light'}
+                onClick={() => onAppearanceChange('light')}
+              >
+                <Sun size={16} strokeWidth={1.85} aria-hidden="true" />
+                Light
+              </button>
             </div>
           </div>
-          <span className="tile-badge-pill">{appearance === 'dark' ? 'Dark' : 'Light'}</span>
-        </div>
-        <div className="appearance-toggle" role="group" aria-label="Appearance Mode">
-          <button
-            type="button"
-            className={appearance === 'dark' ? 'active' : ''}
-            onClick={() => onAppearanceChange('dark')}
-          >
-            <Moon size={16} strokeWidth={1.85} />
-            Dark
-          </button>
-          <button
-            type="button"
-            className={appearance === 'light' ? 'active' : ''}
-            onClick={() => onAppearanceChange('light')}
-          >
-            <Sun size={16} strokeWidth={1.85} />
-            Light
-          </button>
-        </div>
-      </div>
 
-      {/* Wallpaper Themes */}
-      <div className="glass-panel stack-sm">
-        <div>
-          <strong style={{ fontSize: 16 }}>Room Ambient Wash</strong>
-          <div className="muted" style={{ marginTop: 2 }}>
-            Subtle tonal background behind Home and Devices
+          {/* Wallpaper Themes */}
+          <div className="glass-panel stack-sm">
+            <div>
+              <h3 className="panel-title">Room Ambient Wash</h3>
+              <div className="muted" style={{ marginTop: 2 }}>
+                Subtle tonal background behind Home and Devices
+              </div>
+            </div>
+            <div className="theme-grid">
+              {THEMES.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`theme-swatch ${state.config.theme === t.id ? 'active' : ''}`}
+                  style={{ background: t.bg, color: t.id === 'morning' ? '#1c1c1e' : '#f5f5f7' }}
+                  aria-pressed={state.config.theme === t.id}
+                  onClick={() => onThemeChange(t.id)}
+                >
+                  <span>{t.label}</span>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
-        <div className="theme-grid">
-          {THEMES.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className={`theme-swatch ${state.config.theme === t.id ? 'active' : ''}`}
-              style={{ background: t.bg, color: t.id === 'morning' ? '#1c1c1e' : '#f5f5f7' }}
-              onClick={() => onThemeChange(t.id)}
-            >
-              <span>{t.label}</span>
-            </button>
-          ))}
-        </div>
-      </div>
+      </section>
 
+      <section className="settings-group" aria-labelledby="settings-workspace-heading">
+        <h2 id="settings-workspace-heading" className="settings-group-title">
+          Workspace &amp; Connection
+        </h2>
+        <div className="settings-grid">
       {/* Workspace, Browser, Battery Alerts & Safety */}
       <form className="glass-panel stack-sm" onSubmit={saveGeneral}>
-        <strong style={{ fontSize: 16 }}>Workspace &amp; Safety</strong>
+        <h3 className="panel-title">Workspace &amp; Safety</h3>
 
         <label className="stack-sm" style={{ gap: 5 }}>
           <span className="muted">Home / Room Name</span>
@@ -367,14 +410,14 @@ export function SettingsView({
           />
         </label>
 
-        <label className="row" style={{ cursor: 'pointer', paddingTop: 4 }}>
+        <label className="row checkbox-row" style={{ cursor: 'pointer', paddingTop: 4 }}>
           <input type="checkbox" checked={instantLock} onChange={(e) => setInstantLock(e.target.checked)} />
           <span style={{ fontSize: 14 }}>Lock laptop immediately without confirmation prompt</span>
         </label>
 
         {/* Battery Threshold Alerts */}
         <div className="stack-sm" style={{ paddingTop: 6, borderTop: '1px solid var(--hairline)' }}>
-          <label className="row" style={{ cursor: 'pointer' }}>
+          <label className="row checkbox-row" style={{ cursor: 'pointer' }}>
             <input type="checkbox" checked={batEnabled} onChange={(e) => setBatEnabled(e.target.checked)} />
             <BatteryCharging size={15} />
             <span style={{ fontSize: 14 }}>Battery threshold alerts</span>
@@ -403,16 +446,19 @@ export function SettingsView({
           />
         </label>
 
-        <button className="pill-btn primary" type="submit" style={{ alignSelf: 'flex-start', marginTop: 6 }}>
-          Save Preferences
-        </button>
+        <div className="row" style={{ marginTop: 6, alignSelf: 'flex-start' }}>
+          <button className="pill-btn primary" type="submit">
+            {justSaved ? <Check size={16} strokeWidth={2.2} aria-hidden="true" /> : null}
+            {justSaved ? 'Preferences Saved' : 'Save Preferences'}
+          </button>
+        </div>
       </form>
 
       {/* Local-First Connection & Fallback */}
       <div className="glass-panel stack-sm">
         <div className="row-between">
           <div style={{ minWidth: 0 }}>
-            <strong style={{ fontSize: 16 }}>Connection &amp; Fallback</strong>
+            <h3 className="panel-title">Connection &amp; Fallback</h3>
             <div className="muted" style={{ marginTop: 2 }}>
               Prefers direct Wi-Fi or Bluetooth/Hotspot tether over cloud relays
             </div>
@@ -434,6 +480,7 @@ export function SettingsView({
                 key={ep.url}
                 type="button"
                 className="list-row"
+                aria-pressed={isActive}
                 style={{
                   width: '100%',
                   textAlign: 'left',
@@ -502,19 +549,20 @@ export function SettingsView({
       <div className="glass-panel stack-sm">
         <div className="row-between">
           <div className="row" style={{ gap: 7 }}>
-            <Laptop size={17} />
-            <strong style={{ fontSize: 16 }}>Multi-PC Profiles &amp; Wake-on-LAN</strong>
+            <Laptop size={17} aria-hidden="true" />
+            <h3 className="panel-title">Multi-PC Profiles &amp; Wake-on-LAN</h3>
           </div>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <input
             className="input-field"
+            aria-label="MAC address for saved host profile (optional)"
             placeholder="MAC address (optional AA:BB:CC:DD:EE:FF)"
             value={profMac}
             onChange={(e) => setProfMac(e.target.value)}
           />
           <button type="button" className="pill-btn pill-sm" style={{ flexShrink: 0 }} onClick={saveCurrentAsProfile}>
-            <Plus size={14} />
+            <Plus size={14} aria-hidden="true" />
             Save Host
           </button>
         </div>
@@ -543,33 +591,56 @@ export function SettingsView({
                   <button
                     type="button"
                     className="icon-circle-btn tone-danger"
-                    style={{ width: 32, height: 32 }}
+                    aria-label={`Delete saved host profile ${p.name}`}
+                    title={`Delete ${p.name}`}
                     onClick={() => setProfiles(deleteHostProfile(p.id))}
                   >
-                    <Trash2 size={13} />
+                    <Trash2 size={14} />
                   </button>
                 </div>
               </div>
             ))}
           </div>
         )}
-        <form className="row" style={{ gap: 8, marginTop: 4 }} onSubmit={addWakeDevice}>
-          <input className="input-field" placeholder="Other PC name" value={wolName} onChange={(e) => setWolName(e.target.value)} />
-          <input className="input-field" placeholder="MAC address" value={wolMac} onChange={(e) => setWolMac(e.target.value)} />
+        <form className="row-wrap" style={{ gap: 8, marginTop: 4 }} onSubmit={addWakeDevice}>
+          <input
+            className="input-field"
+            aria-label="Wake-on-LAN device name"
+            style={{ flex: 1, minWidth: 140 }}
+            placeholder="Other PC name"
+            value={wolName}
+            onChange={(e) => setWolName(e.target.value)}
+          />
+          <input
+            className="input-field"
+            aria-label="Wake-on-LAN MAC address"
+            style={{ flex: 1, minWidth: 140 }}
+            placeholder="MAC address"
+            value={wolMac}
+            onChange={(e) => setWolMac(e.target.value)}
+          />
           <button type="submit" className="pill-btn pill-sm" style={{ flexShrink: 0 }}>Add WoL</button>
         </form>
       </div>
+        </div>
+      </section>
 
       {/* Scoped API Keys for Shortcuts / Tasker */}
       {isHost && (
+        <section className="settings-group" aria-labelledby="settings-host-heading">
+          <h2 id="settings-host-heading" className="settings-group-title">
+            Host &amp; Automation
+          </h2>
+          <div className="settings-grid">
         <div className="glass-panel stack-sm">
           <div className="row" style={{ gap: 7 }}>
-            <KeyRound size={17} />
-            <strong style={{ fontSize: 16 }}>Shortcuts &amp; Tasker API Keys</strong>
+            <KeyRound size={17} aria-hidden="true" />
+            <h3 className="panel-title">Shortcuts &amp; Tasker API Keys</h3>
           </div>
           <form className="row-wrap" style={{ gap: 8 }} onSubmit={handleCreateKey}>
             <input
               className="input-field"
+              aria-label="New API key label"
               style={{ flex: 1, minWidth: 150 }}
               placeholder="Key label (e.g., iOS Bedtime Shortcut)"
               value={newKeyLabel}
@@ -577,6 +648,7 @@ export function SettingsView({
             />
             <select
               className="input-field"
+              aria-label="New API key permission role"
               style={{ width: 'auto' }}
               value={newKeyRole}
               onChange={(e) => setNewKeyRole(e.target.value as ClientRole)}
@@ -593,13 +665,15 @@ export function SettingsView({
               <button
                 type="button"
                 className="icon-circle-btn"
-                style={{ width: 32, height: 32, flexShrink: 0 }}
+                style={{ flexShrink: 0 }}
+                aria-label="Copy new API key"
+                title="Copy API key"
                 onClick={() => {
                   navigator.clipboard?.writeText(createdKey).catch(() => {});
                   showToast('API key copied', 'success');
                 }}
               >
-                <Copy size={13} />
+                <Copy size={14} />
               </button>
             </div>
           )}
@@ -614,7 +688,8 @@ export function SettingsView({
                   <button
                     type="button"
                     className="icon-circle-btn tone-danger"
-                    style={{ width: 34, height: 34 }}
+                    aria-label={`Revoke API key ${k.label}`}
+                    title={`Revoke ${k.label}`}
                     onClick={() =>
                       api.revokeApiKey(k.id).then(() => {
                         setApiKeys((prev) => prev.filter((x) => x.id !== k.id));
@@ -622,21 +697,19 @@ export function SettingsView({
                       })
                     }
                   >
-                    <Trash2 size={14} />
+                    <Trash2 size={15} />
                   </button>
                 </div>
               ))}
             </div>
           )}
         </div>
-      )}
 
-      {/* Software Updates (Host Laptop Only — GitHub Repo Check & Pull) */}
-      {isHost && (
+        {/* Software Updates (Host Laptop Only — GitHub Repo Check & Pull) */}
         <div className="glass-panel stack-sm">
           <div className="row-between">
             <div style={{ minWidth: 0 }}>
-              <strong style={{ fontSize: 16 }}>Software Updates</strong>
+              <h3 className="panel-title">Software Updates</h3>
               <div className="muted" style={{ marginTop: 2 }}>
                 {updateCheck
                   ? updateCheck.ok
@@ -722,13 +795,20 @@ export function SettingsView({
             </div>
           )}
         </div>
+          </div>
+        </section>
       )}
 
+      <section className="settings-group" aria-labelledby="settings-app-heading">
+        <h2 id="settings-app-heading" className="settings-group-title">
+          App &amp; Mobile
+        </h2>
+        <div className="settings-grid">
       {/* App Installation */}
       <div className="glass-panel stack-sm">
         <div className="row-between">
           <div style={{ minWidth: 0 }}>
-            <strong style={{ fontSize: 16 }}>App Installation</strong>
+            <h3 className="panel-title">App Installation</h3>
             <div className="muted" style={{ marginTop: 2 }}>
               {pwa.isStandalone
                 ? 'Running as an installed Home Screen app'
@@ -779,12 +859,12 @@ export function SettingsView({
       <div className="glass-panel stack-sm">
         <div className="row-between">
           <div className="row">
-            <Smartphone size={18} />
-            <strong style={{ fontSize: 16 }}>Use on iPhone, iPad &amp; Android</strong>
+            <Smartphone size={18} aria-hidden="true" />
+            <h3 className="panel-title">Use on iPhone, iPad &amp; Android</h3>
           </div>
           {isHost && (
-            <button className="pill-btn primary" onClick={onOpenPair}>
-              <QrCode size={15} />
+            <button type="button" className="pill-btn primary" onClick={onOpenPair}>
+              <QrCode size={15} aria-hidden="true" />
               Show QR
             </button>
           )}
@@ -796,10 +876,12 @@ export function SettingsView({
           4. If your phone cannot reach the laptop, run <code>allow-firewall.ps1</code> or click <strong>Firewall</strong> in the desktop app top bar.
         </div>
         <div className="row" style={{ fontSize: 12.5, opacity: 0.78, marginTop: 4 }}>
-          <Shield size={14} />
+          <Shield size={14} aria-hidden="true" />
           <span>LAN access is protected by timing-safe 6-digit PINs, HMAC-hashed tokens, and role permissions.</span>
         </div>
       </div>
+        </div>
+      </section>
 
       <InstallSheet open={installSheetOpen} isSecure={pwa.isSecure} onClose={() => setInstallSheetOpen(false)} />
     </div>

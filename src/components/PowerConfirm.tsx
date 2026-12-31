@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AlertTriangle, Lock, Moon, Power, RotateCcw, MonitorOff, Disc3, X, XCircle } from 'lucide-react';
 import type { PendingPower, PowerAction } from '../types';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 
 const ACTION_META: Record<
   Exclude<PowerAction, 'abort'>,
@@ -64,13 +65,21 @@ export function PowerConfirmModal({
   onCancel: () => void;
   onConfirm: (action: Exclude<PowerAction, 'abort'>) => void;
 }) {
+  const dialogRef = useDialogFocus<HTMLDivElement>(Boolean(action), onCancel);
   if (!action) return null;
   const meta = ACTION_META[action];
   const usesCountdown = action === 'shutdown' || action === 'restart';
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={meta.title} onClick={onCancel}>
-      <div className="modal-sheet" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        className="modal-sheet"
+        style={{ maxWidth: 420 }}
+        tabIndex={-1}
+        data-dialog-autofocus
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="sheet-handle" />
         <div className="modal-header">
           <div className="modal-title-wrap">
@@ -162,11 +171,19 @@ export function CloseAllConfirmModal({
   onConfirm: (includeTray: boolean) => void;
 }) {
   const [includeTray, setIncludeTray] = useState(true);
+  const dialogRef = useDialogFocus<HTMLDivElement>(open, busy ? undefined : onCancel);
   if (!open) return null;
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Close All Open Apps" onClick={busy ? undefined : onCancel}>
-      <div className="modal-sheet" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        className="modal-sheet"
+        style={{ maxWidth: 440 }}
+        tabIndex={-1}
+        data-dialog-autofocus
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="sheet-handle" />
         <div className="modal-header">
           <div className="modal-title-wrap">
@@ -187,7 +204,7 @@ export function CloseAllConfirmModal({
           Closes all open user windows and force-ends their background tasks so apps like Epic Games, Steam, or Discord don&apos;t stay hiding in the system tray. Unsaved work will be lost.
         </p>
 
-        <label className="row" style={{ cursor: 'pointer', marginTop: 12, fontSize: 13.5 }}>
+        <label className="row checkbox-row" style={{ cursor: 'pointer', marginTop: 12, fontSize: 13.5 }}>
           <input
             type="checkbox"
             checked={includeTray}

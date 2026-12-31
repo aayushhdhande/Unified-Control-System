@@ -428,7 +428,7 @@ internal static class WinControl
     {
         return cmd == "mousemove" || cmd == "mouseclick" || cmd == "mousedown" ||
                cmd == "mouseup" || cmd == "mousescroll" || cmd == "mousehscroll" ||
-               cmd == "mousezoom" || cmd == "typetext" || cmd == "sendkey" || cmd == "sendmacro";
+               cmd == "typetext" || cmd == "sendkey" || cmd == "sendmacro";
     }
 
     private static bool IsProtected(string name)
@@ -691,17 +691,6 @@ internal static class WinControl
         bool ok1 = SendMouseInput(downFlag, 0, 0, 0);
         bool ok2 = SendMouseInput(upFlag, 0, 0, 0);
         return ok1 && ok2;
-    }
-
-    private static bool HandleMouseZoom(int delta)
-    {
-        INPUT[] inputs = new INPUT[3];
-        inputs[0] = MakeKeyVk(0x11, 0);
-        inputs[1].type = INPUT_MOUSE;
-        inputs[1].u.mi.mouseData = unchecked((uint)delta);
-        inputs[1].u.mi.dwFlags = MOUSEEVENTF_WHEEL;
-        inputs[2] = MakeKeyVk(0x11, KEYEVENTF_KEYUP);
-        return SendInput(3, inputs, Marshal.SizeOf(typeof(INPUT))) == 3;
     }
 
     private static IAudioDevice GetDefaultAudioDevice()
@@ -1705,13 +1694,6 @@ internal static class WinControl
             if (!int.TryParse(arg, NumberStyles.Integer, CultureInfo.InvariantCulture, out delta)) return "{\"ok\":false,\"error\":\"bad_hscroll\"}";
             delta = Math.Max(-1200, Math.Min(1200, delta));
             return SendMouseInput(MOUSEEVENTF_HWHEEL, 0, 0, unchecked((uint)delta)) ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"hscroll_failed\"}";
-        }
-        if (cmd == "mousezoom" && arg.Length > 0)
-        {
-            int delta;
-            if (!int.TryParse(arg, NumberStyles.Integer, CultureInfo.InvariantCulture, out delta)) return "{\"ok\":false,\"error\":\"bad_zoom\"}";
-            delta = Math.Max(-600, Math.Min(600, delta));
-            return HandleMouseZoom(delta) ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"zoom_failed\"}";
         }
         if (cmd == "showdesktop")
         {

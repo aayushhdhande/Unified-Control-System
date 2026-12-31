@@ -268,7 +268,7 @@ fn build_active_ui(
         .with_ipc_handler(move |req| {
             handle_ipc_message(req.body(), &ipc_proxy);
         })
-        .with_background_color((9, 9, 11, 255));
+        .with_background_color((11, 17, 32, 255));
 
     if show_app {
         builder = builder.with_url(&url);

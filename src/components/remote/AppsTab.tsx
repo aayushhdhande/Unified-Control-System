@@ -9,6 +9,31 @@ function appInitials(name: string) {
   return cleaned.replace(/[^a-zA-Z0-9]/g, '').slice(0, 2).toUpperCase() || 'AP';
 }
 
+const PROCESS_LABELS: Record<string, string> = {
+  brave: 'Brave',
+  chrome: 'Google Chrome',
+  msedge: 'Microsoft Edge',
+  firefox: 'Mozilla Firefox',
+  explorer: 'File Explorer',
+  code: 'Visual Studio Code',
+  spotify: 'Spotify',
+  discord: 'Discord',
+  steam: 'Steam',
+  epicgameslauncher: 'Epic Games',
+  telegram: 'Telegram',
+  whatsapp: 'WhatsApp',
+  notepad: 'Notepad',
+  windowsterminal: 'Windows Terminal',
+  cmd: 'Command Prompt',
+  powershell: 'PowerShell',
+  applicationframehost: 'Windows App',
+};
+
+function friendlyProcessName(processName: string) {
+  const key = processName.trim().toLowerCase().replace(/\.exe$/, '');
+  return PROCESS_LABELS[key] || processName.replace(/\.exe$/i, '');
+}
+
 export function AppsTab({
   apps,
   searchResults,
@@ -69,7 +94,8 @@ export function AppsTab({
           <Search size={16} style={{ position: 'absolute', left: 13, top: 14, opacity: 0.55 }} />
           <input
             className="input-field"
-            style={{ paddingLeft: 38, paddingRight: query ? 36 : 15 }}
+            aria-label="Search all apps on your laptop"
+            style={{ paddingLeft: 38, paddingRight: query ? 44 : 15 }}
             placeholder="Search all apps on your laptop..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -80,10 +106,17 @@ export function AppsTab({
             </button>
           )}
         </div>
-        <button className="icon-circle-btn" onClick={() => loadApps(true)} title="Refresh apps">
+        <button type="button" className="icon-circle-btn" onClick={() => loadApps(true)} title="Refresh apps" aria-label="Refresh apps">
           <RefreshCw size={16} />
         </button>
-        <button className="icon-circle-btn" onClick={() => setAddingApp((v) => !v)} title="Add custom app">
+        <button
+          type="button"
+          className="icon-circle-btn"
+          onClick={() => setAddingApp((v) => !v)}
+          title="Add custom app"
+          aria-label={addingApp ? 'Close add custom app form' : 'Add custom app'}
+          aria-expanded={addingApp}
+        >
           <Plus size={18} />
         </button>
       </div>
@@ -91,13 +124,14 @@ export function AppsTab({
       {addingApp && (
         <form className="glass-panel stack-sm" onSubmit={handleAddCustom} style={{ padding: 14 }}>
           <div className="row-between">
-            <strong style={{ fontSize: 13.5 }}>Add Custom App, Protocol, or URL</strong>
+            <h3 className="panel-heading">Add Custom App, Protocol, or URL</h3>
             <button type="button" className="section-link" onClick={() => setAddingApp(false)}>
               Close
             </button>
           </div>
           <input
             className="input-field"
+            aria-label="Custom app display name"
             placeholder="Name (e.g., Netflix, VS Code)"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
@@ -105,6 +139,7 @@ export function AppsTab({
           />
           <input
             className="input-field"
+            aria-label="Custom app target URL, protocol, or executable path"
             placeholder="https://..., spotify:, or C:\\path\\app.exe"
             value={newTarget}
             onChange={(e) => setNewTarget(e.target.value)}
@@ -127,91 +162,105 @@ export function AppsTab({
       ) : (
         <div className="app-grid">
           {sortedApps.slice(0, 60).map((app) => (
-            <div key={app.id} className="app-tile" onClick={() => handleLaunch(app)} role="button" tabIndex={0}>
+            <div key={app.id} className="app-tile">
               <button
+                type="button"
+                className="app-tile-launch"
+                onClick={() => handleLaunch(app)}
+                aria-label={`Launch ${app.name}`}
+              >
+                <span className="app-icon-squircle" style={{ background: app.color }} aria-hidden="true">
+                  {appInitials(app.name)}
+                </span>
+                <span className="app-name">{app.name}</span>
+              </button>
+              <button
+                type="button"
                 className={`app-fav-btn ${app.isFavorite ? 'active' : ''}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleFav(app);
-                }}
+                onClick={() => handleFav(app)}
                 title={app.isFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
+                aria-label={app.isFavorite ? `Remove ${app.name} from Favorites` : `Add ${app.name} to Favorites`}
+                aria-pressed={app.isFavorite}
               >
                 <Star size={12} fill={app.isFavorite ? '#d4a13e' : 'none'} />
               </button>
               {app.isCustom && (
                 <button
+                  type="button"
                   className="app-del-btn"
-                  onClick={async (e) => {
-                    e.stopPropagation();
+                  onClick={async () => {
                     await api.removeCustomApp(app.id);
                     setApps((prev) => prev.filter((x) => x.id !== app.id));
                     setSearchResults((prev) => (prev ? prev.filter((x) => x.id !== app.id) : prev));
                   }}
                   title="Remove from menu"
+                  aria-label={`Remove custom app ${app.name}`}
                 >
                   <Trash2 size={11} />
                 </button>
               )}
-              <div className="app-icon-squircle" style={{ background: app.color }}>
-                {appInitials(app.name)}
-              </div>
-              <span className="app-name">{app.name}</span>
             </div>
           ))}
         </div>
       )}
 
       {running.length > 0 && (
-        <div>
-          <div className="muted" style={{ fontWeight: 650, marginBottom: 8 }}>
+        <section aria-labelledby="open-windows-title">
+          <h3 id="open-windows-title" className="panel-heading" style={{ marginBottom: 8 }}>
             Open Windows ({running.length})
-          </div>
+          </h3>
           <div className="list-stack">
-            {running.map((win) => (
-              <div className="list-row" key={win.hwnd}>
-                <div className="list-row-info">
-                  <div className="list-row-title">{win.title}</div>
-                  <div className="list-row-sub">{win.processName}</div>
+            {running.map((win) => {
+              const friendlyName = friendlyProcessName(win.processName);
+              const windowName = win.title?.trim() || friendlyName;
+              return (
+                <div className="list-row" key={win.hwnd}>
+                  <div className="list-row-info">
+                    <div className="list-row-title">{windowName}</div>
+                    <div className="list-row-sub">{friendlyName}</div>
+                  </div>
+                  <div className="row" style={{ gap: 8, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="pill-btn"
+                      style={{ padding: '7px 13px', fontSize: 12.5 }}
+                      aria-label={`Focus ${windowName}`}
+                      onClick={() =>
+                        api
+                          .focusWindow(win.hwnd)
+                          .then(() => {
+                            showToast('Window focused', 'success');
+                            window.setTimeout(refreshRunning, 400);
+                          })
+                          .catch(() => showToast('Could not focus window', 'error'))
+                      }
+                    >
+                      Focus
+                    </button>
+                    <button
+                      type="button"
+                      className="window-close-btn"
+                      aria-label={`Close and end task for ${windowName}`}
+                      title="Close & End Task"
+                      onClick={() =>
+                        api
+                          .closeWindow(win.hwnd)
+                          .then((res) => {
+                            setRunning((prev) => prev.filter((x) => x.hwnd !== win.hwnd));
+                            showToast(res.mode === 'ended' ? `Ended ${friendlyName}` : `Closed ${friendlyName}`, 'info');
+                            window.setTimeout(refreshRunning, 550);
+                          })
+                          .catch(() => showToast('Could not close window', 'error'))
+                      }
+                    >
+                      <X size={16} strokeWidth={2.4} />
+                    </button>
+                  </div>
                 </div>
-                <div className="row" style={{ gap: 8, flexShrink: 0 }}>
-                  <button
-                    className="pill-btn"
-                    style={{ padding: '7px 13px', fontSize: 12.5 }}
-                    onClick={() =>
-                      api
-                        .focusWindow(win.hwnd)
-                        .then(() => {
-                          showToast('Window focused', 'success');
-                          window.setTimeout(refreshRunning, 400);
-                        })
-                        .catch(() => showToast('Could not focus window', 'error'))
-                    }
-                  >
-                    Focus
-                  </button>
-                  <button
-                    type="button"
-                    className="window-close-btn"
-                    aria-label={`Close and end task for ${win.processName}`}
-                    title="Close & End Task"
-                    onClick={() =>
-                      api
-                        .closeWindow(win.hwnd)
-                        .then((res) => {
-                          setRunning((prev) => prev.filter((x) => x.hwnd !== win.hwnd));
-                          showToast(res.mode === 'ended' ? `Ended ${win.processName}` : `Closed ${win.processName}`, 'info');
-                          window.setTimeout(refreshRunning, 550);
-                        })
-                        .catch(() => showToast('Could not close window', 'error'))
-                    }
-                  >
-                    <X size={16} strokeWidth={2.4} />
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
-        </div>
+        </section>
       )}
 
       <div className="sheet-group" style={{ marginTop: 4 }}>

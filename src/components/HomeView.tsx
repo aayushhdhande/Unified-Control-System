@@ -100,16 +100,15 @@ export function HomeView({
   const batteryLow = isLowBattery(battery.percent, battery.charging);
   const desktopCount = Math.max(1, telemetry.desktops?.count || 1);
   const desktopCurrent = telemetry.desktops?.current || 1;
-  const favCount = Array.isArray(config.favoriteAppIds) ? config.favoriteAppIds.length : 0;
 
   const companion: CompanionDevice | null = config.companionDevices[0] || null;
   const companionLive = companion ? presence.find((p) => p.type === companion.type) : undefined;
   const CompanionIcon = companion?.type === 'ipad' ? Tablet : Smartphone;
 
   return (
-    <div className={`view-fade ${isOffline ? 'controls-offline' : ''}`} aria-disabled={isOffline || undefined}>
+    <div className={`home-view view-fade ${isOffline ? 'controls-offline' : ''}`} aria-disabled={isOffline || undefined}>
       {/* 2. Scenes */}
-      <section className="home-section" aria-labelledby="section-scenes">
+      <section className="home-section home-section-scenes" aria-labelledby="section-scenes">
         <div className="section-header">
           <h2 id="section-scenes" className="section-title">Scenes</h2>
           <div className="section-actions">
@@ -144,6 +143,7 @@ export function HomeView({
                 key={scene.id}
                 type="button"
                 className={`scene-capsule ${isActive ? 'is-active' : ''} ${isRunning ? 'is-running' : ''} ${editingScenesMode ? 'is-editing' : ''}`}
+                aria-label={editingScenesMode ? `Edit scene: ${scene.name}` : undefined}
                 aria-pressed={editingScenesMode ? undefined : isActive}
                 onClick={() => {
                   if (editingScenesMode) {
@@ -169,7 +169,7 @@ export function HomeView({
       </section>
 
       {/* 3. Devices */}
-      <section className="home-section" aria-labelledby="section-devices">
+      <section className="home-section home-section-devices" aria-labelledby="section-devices">
         <div className="section-header">
           <h2 id="section-devices" className="section-title">Devices</h2>
           <button type="button" className="section-text-btn" onClick={onGoDevices}>
@@ -288,7 +288,7 @@ export function HomeView({
       </section>
 
       {/* 4. Now Playing */}
-      <section className="home-section" aria-labelledby="section-media">
+      <section className="home-section home-section-media" aria-labelledby="section-media">
         <div className="section-header">
           <h2 id="section-media" className="section-title">Now Playing</h2>
         </div>
@@ -302,8 +302,8 @@ export function HomeView({
         />
       </section>
 
-      {/* 5. Controls (2x2 accessory tiles) */}
-      <section className="home-section" aria-labelledby="section-controls">
+      {/* 5. Controls (accessory tiles) */}
+      <section className="home-section home-section-controls" aria-labelledby="section-controls">
         <div className="section-header">
           <h2 id="section-controls" className="section-title">Controls</h2>
         </div>
@@ -322,15 +322,6 @@ export function HomeView({
             iconColor="#c99438"
             levelPct={telemetry.brightness.supported ? telemetry.brightness.level : undefined}
             onClick={onOpenDisplaySheet}
-          />
-
-          <DeviceTile
-            compact
-            title="App Deck"
-            subtitle={favCount > 0 ? `${favCount} favorite${favCount === 1 ? '' : 's'}` : 'Launch apps'}
-            icon={<Grid2x2 size={19} strokeWidth={1.8} />}
-            iconColor="#4a78b5"
-            onClick={() => onOpenLaptop('apps')}
           />
 
           <DeviceTile

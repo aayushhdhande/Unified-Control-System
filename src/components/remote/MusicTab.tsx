@@ -85,6 +85,7 @@ export function MusicTab({
             </div>
             <span
               className={`music-player-status-dots ${isPlaying ? 'playing' : ''}`}
+              role="img"
               aria-label={isPlaying ? 'Playing' : media.status === 'paused' ? 'Paused' : 'Standby'}
             >
               <span /><span /><span /><span />
@@ -185,6 +186,8 @@ export function MusicTab({
               className={`music-player-output-pill ${telemetry.audio.muted ? 'muted' : ''}`}
               onClick={onOpenMixer}
               title="Open Audio Mixer & Output Switcher"
+              aria-haspopup="dialog"
+              aria-label={`Audio output: ${sourceLabel}. Open audio mixer and output switcher`}
             >
               {telemetry.audio.muted ? <VolumeX size={14} strokeWidth={2} /> : <Laptop size={14} strokeWidth={2} />}
               <span>{sourceLabel}</span>

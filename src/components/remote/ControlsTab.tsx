@@ -14,6 +14,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import type { CSSProperties } from 'react';
 import { api, resolveAssetUrl } from '../../api';
 import type { MediaState, TelemetryState } from '../../types';
 import { formatTime } from '../../utils/color';
@@ -60,6 +61,11 @@ export function ControlsTab({
   showToast: (text: string, kind?: 'info' | 'success' | 'error') => void;
 }) {
   const artSrc = resolveAssetUrl(media.artworkUrl || media.artwork);
+  const shownPos =
+    media.durationSec > 0
+      ? Math.min(seekDraft !== null ? seekDraft : media.positionSec, media.durationSec)
+      : 0;
+  const progressPct = media.durationSec > 0 ? Math.max(0, Math.min(100, (shownPos / media.durationSec) * 100)) : 0;
 
   return (
     <div className="remote-body" role="group" aria-label="Laptop Remote Control">
@@ -98,7 +104,8 @@ export function ControlsTab({
                 type="range"
                 min={0}
                 max={media.durationSec}
-                value={Math.min(seekDraft !== null ? seekDraft : media.positionSec, media.durationSec)}
+                value={shownPos}
+                style={{ '--progress': `${progressPct}%` } as CSSProperties}
                 onChange={(e) => setSeekDraft(Number(e.target.value))}
                 onPointerUp={(e) => {
                   const pos = Number((e.currentTarget as HTMLInputElement).value);
@@ -185,7 +192,7 @@ export function ControlsTab({
           </button>
         </div>
 
-        <div className="desktop-switcher compact" aria-label="Virtual Desktops">
+        <div className="desktop-switcher compact" role="group" aria-label="Virtual Desktops">
           <span className="desktop-switcher-label">Spaces</span>
           <div className="desktop-switcher-pills">
             {Array.from({ length: desktopCount }, (_, i) => i + 1).map((num) => (

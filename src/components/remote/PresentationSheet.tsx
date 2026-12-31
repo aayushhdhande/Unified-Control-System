@@ -61,8 +61,16 @@ export function PresentationSheet({
               {running ? <Pause size={14} /> : <Play size={14} />}
               {running ? 'Pause' : 'Start'}
             </button>
-            <button type="button" className="icon-circle-btn" style={{ width: 34, height: 34 }} onClick={() => { setRunning(false); setElapsed(0); }} title="Reset timer">
-              <RotateCcw size={14} />
+            <button
+              type="button"
+              className="icon-circle-btn"
+              aria-label="Reset timer"
+              onClick={() => {
+                setRunning(false);
+                setElapsed(0);
+              }}
+            >
+              <RotateCcw size={14} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -107,7 +115,7 @@ export function PresentationSheet({
 
         {/* Quick System Macros */}
         <div className="stack-sm">
-          <strong style={{ fontSize: 13 }}>Quick Keyboard Macros</strong>
+          <h3 className="panel-heading">Quick Keyboard Macros</h3>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
             <button type="button" className="pill-btn pill-sm" onClick={() => sendMacro('win+shift+s', 'Snipping Tool')}>
               Snip (Win+Shift+S)

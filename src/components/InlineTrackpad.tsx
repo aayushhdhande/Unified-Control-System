@@ -31,6 +31,19 @@ const MACRO_KEYS: { label: string; combo: string }[] = [
   { label: 'Task View', combo: 'win+tab' },
 ];
 
+const KEY_ARIA_LABELS: Record<string, string> = {
+  backspace: 'Backspace',
+  left: 'Left arrow',
+  up: 'Up arrow',
+  down: 'Down arrow',
+  right: 'Right arrow',
+  delete: 'Delete',
+  selectall: 'Select all',
+  copy: 'Copy',
+  paste: 'Paste',
+  undo: 'Undo',
+};
+
 function loadSens(): number {
   try {
     const raw = Number(localStorage.getItem(SENS_KEY));
@@ -83,11 +96,9 @@ export function InlineTrackpad({
     accumDy: 0,
     accumScrollY: 0,
     accumScrollX: 0,
-    accumZoom: 0,
     rafId: 0,
     prevTwoMidX: 0,
     prevTwoMidY: 0,
-    prevPinchDist: 0,
   });
 
   const buzz = () => {
@@ -145,12 +156,6 @@ export function InlineTrackpad({
       g.accumScrollX -= step;
       onMouse({ action: 'hscroll', dx: step });
     }
-
-    if (Math.abs(g.accumZoom) >= 18) {
-      const step = Math.trunc(g.accumZoom);
-      g.accumZoom -= step;
-      onMouse({ action: 'zoom', delta: step });
-    }
   };
 
   const scheduleFlush = () => {
@@ -161,11 +166,10 @@ export function InlineTrackpad({
 
   const getTwoFingerState = () => {
     const vals = Array.from(activePointers.current.values());
-    if (vals.length < 2) return { midX: 0, midY: 0, dist: 0 };
+    if (vals.length < 2) return { midX: 0, midY: 0 };
     const midX = (vals[0].x + vals[1].x) / 2;
     const midY = (vals[0].y + vals[1].y) / 2;
-    const dist = Math.hypot(vals[0].x - vals[1].x, vals[0].y - vals[1].y);
-    return { midX, midY, dist };
+    return { midX, midY };
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -185,7 +189,6 @@ export function InlineTrackpad({
       g.accumDy = 0;
       g.accumScrollY = 0;
       g.accumScrollX = 0;
-      g.accumZoom = 0;
 
       if (now - g.lastTapTime < 280) {
         onMouse({ action: 'down', button: 'left' });
@@ -198,7 +201,6 @@ export function InlineTrackpad({
       const two = getTwoFingerState();
       g.prevTwoMidX = two.midX;
       g.prevTwoMidY = two.midY;
-      g.prevPinchDist = two.dist;
       if (g.isDraggingButton) {
         onMouse({ action: 'up', button: 'left' });
         g.isDraggingButton = false;
@@ -231,18 +233,12 @@ export function InlineTrackpad({
       const two = getTwoFingerState();
       const dMidX = two.midX - g.prevTwoMidX;
       const dMidY = two.midY - g.prevTwoMidY;
-      const dPinch = two.dist - g.prevPinchDist;
       g.prevTwoMidX = two.midX;
       g.prevTwoMidY = two.midY;
-      g.prevPinchDist = two.dist;
 
-      if (Math.abs(dPinch) > 4.5 && Math.abs(dPinch) > Math.abs(dMidY) * 1.4 && Math.abs(dPinch) > Math.abs(dMidX) * 1.4) {
-        g.accumZoom += dPinch * 3.4;
-      } else {
-        g.accumScrollY += dMidY * 4.2;
-        if (Math.abs(dMidX) > Math.abs(dMidY) * 0.9) {
-          g.accumScrollX -= dMidX * 4.2;
-        }
+      g.accumScrollY += dMidY * 4.2;
+      if (Math.abs(dMidX) > Math.abs(dMidY) * 0.9) {
+        g.accumScrollX -= dMidX * 4.2;
       }
       scheduleFlush();
     }
@@ -359,12 +355,12 @@ export function InlineTrackpad({
         </div>
 
         <div className="inline-trackpad-hint">
-          {rippleLabel || (dragLocked ? 'Dragging…' : 'Trackpad · Scroll · Pinch')}
+          {rippleLabel || (dragLocked ? 'Dragging…' : 'Trackpad · Scroll')}
         </div>
       </div>
 
       {settingsOpen && (
-        <div className="inline-trackpad-kbd" aria-label="Trackpad Settings">
+        <div className="inline-trackpad-kbd" role="group" aria-label="Trackpad Settings">
           <div className="row-between" style={{ gap: 10 }}>
             <span className="muted" style={{ fontSize: 12 }}>Speed: {sensitivity.toFixed(1)}×</span>
             <input
@@ -381,6 +377,7 @@ export function InlineTrackpad({
               type="button"
               className={`trackpad-key-chip ${haptics ? 'active' : ''}`}
               style={{ height: 26, padding: '0 8px', fontSize: 11 }}
+              aria-pressed={haptics}
               onClick={toggleHaptics}
             >
               {haptics ? 'Haptics On' : 'Haptics Off'}
@@ -390,13 +387,14 @@ export function InlineTrackpad({
       )}
 
       {kbdOpen && (
-        <div className="inline-trackpad-kbd" aria-label="Type to laptop">
+        <div className="inline-trackpad-kbd" role="group" aria-label="Type to laptop">
           <form className="row" style={{ gap: 6 }} onSubmit={handleSendText}>
             <input
               ref={inputRef}
               className="input-field"
-              style={{ minHeight: 38, padding: '7px 11px', fontSize: 13.5 }}
+              style={{ minHeight: 44, padding: '7px 11px', fontSize: 13.5 }}
               placeholder="Type or dictate to laptop..."
+              aria-label="Text to type on laptop"
               value={draftText}
               onChange={(e) => setDraftText(e.target.value)}
               autoComplete="off"
@@ -407,11 +405,11 @@ export function InlineTrackpad({
             <button
               type="submit"
               className="pill-btn primary"
-              style={{ minHeight: 38, padding: '7px 12px', flexShrink: 0 }}
+              style={{ minHeight: 44, minWidth: 44, padding: '7px 12px', flexShrink: 0 }}
               disabled={!draftText}
               aria-label="Send text"
             >
-              <Send size={14} strokeWidth={1.85} />
+              <Send size={14} strokeWidth={1.85} aria-hidden="true" />
             </button>
           </form>
           <div className="trackpad-key-strip">
@@ -421,6 +419,7 @@ export function InlineTrackpad({
                 type="button"
                 className="trackpad-key-chip"
                 style={{ height: 28, padding: '0 9px', fontSize: 11.5 }}
+                aria-label={KEY_ARIA_LABELS[item.key] || item.label}
                 onClick={() => {
                   buzz();
                   onKeyboard({ action: 'key', key: item.key });

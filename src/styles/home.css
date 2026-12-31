@@ -222,7 +222,7 @@
 }
 
 .home-tile.is-active.is-warning .home-tile-subtitle {
-  color: #8f5600;
+  color: var(--warn-ink);
 }
 
 .mini-level-track {

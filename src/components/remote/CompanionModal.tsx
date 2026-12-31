@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Bell, Send, Smartphone, Tablet, Webhook, X } from 'lucide-react';
+import { Bell, Send, Smartphone, Tablet, Webhook } from 'lucide-react';
 import { api } from '../../api';
 import type { CompanionDevice } from '../../types';
+import { Sheet } from '../HomeSheets';
 
 export function CompanionModal({
   device,
@@ -65,89 +66,94 @@ export function CompanionModal({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-handle" />
-        <div className="modal-header">
-          <div className="modal-title-wrap">
-            <div className="tile-icon-badge" style={{ background: accent }}>
-              <Icon size={22} color="#fff" />
-            </div>
-            <div>
-              <h2 className="modal-title">{device.name}</h2>
-              <p className="modal-subtitle">
-                {device.platform} · {online ? 'Connected now' : device.statusLabel}
-                {battery?.percent !== null && battery?.percent !== undefined ? ` · ${battery.percent}%` : ''}
-              </p>
-            </div>
+    <Sheet
+      open
+      title={device.name}
+      subtitle={`${device.platform} · ${online ? 'Connected now' : device.statusLabel}${
+        battery?.percent !== null && battery?.percent !== undefined ? ` · ${battery.percent}%` : ''
+      }`}
+      icon={<Icon size={20} color="#fff" />}
+      iconColor={accent}
+      onClose={onClose}
+    >
+      <div className="stack-md">
+        <section className="glass-panel stack-sm" style={{ padding: 14 }} aria-labelledby="companion-handoff-title">
+          <div className="row-between">
+            <h3 id="companion-handoff-title" className="panel-heading">Live Handoff</h3>
+            <button type="button" className="pill-btn primary" onClick={() => sendHandoff('ping')}>
+              <Bell size={14} />
+              Ping Device
+            </button>
           </div>
-          <button className="icon-circle-btn" onClick={onClose} aria-label="Close">
-            <X size={18} />
-          </button>
-        </div>
+          <div className="row">
+            <input
+              className="input-field"
+              aria-label={`Send link to ${device.name}`}
+              placeholder={`Send link to ${device.name}...`}
+              value={urlInput}
+              onChange={(e) => setUrlInput(e.target.value)}
+            />
+            <button
+              type="button"
+              className="pill-btn"
+              aria-label="Send link"
+              onClick={() => sendHandoff('url')}
+              disabled={!urlInput.trim()}
+            >
+              <Send size={14} />
+            </button>
+          </div>
+          <div className="row">
+            <input
+              className="input-field"
+              aria-label="Send clipboard note"
+              placeholder="Send clipboard note..."
+              value={noteInput}
+              onChange={(e) => setNoteInput(e.target.value)}
+            />
+            <button
+              type="button"
+              className="pill-btn"
+              aria-label="Send clipboard note"
+              onClick={() => sendHandoff('note')}
+              disabled={!noteInput.trim()}
+            >
+              <Send size={14} />
+            </button>
+          </div>
+        </section>
 
-        <div className="stack-md">
-          <div className="glass-panel stack-sm" style={{ padding: 14 }}>
-            <div className="row-between">
-              <strong style={{ fontSize: 14 }}>Live Handoff</strong>
-              <button className="pill-btn primary" onClick={() => sendHandoff('ping')}>
-                <Bell size={14} />
-                Ping Device
-              </button>
-            </div>
-            <div className="row">
-              <input
-                className="input-field"
-                placeholder={`Send link to ${device.name}...`}
-                value={urlInput}
-                onChange={(e) => setUrlInput(e.target.value)}
-              />
-              <button className="pill-btn" onClick={() => sendHandoff('url')} disabled={!urlInput.trim()}>
-                <Send size={14} />
-              </button>
-            </div>
-            <div className="row">
-              <input
-                className="input-field"
-                placeholder="Send clipboard note..."
-                value={noteInput}
-                onChange={(e) => setNoteInput(e.target.value)}
-              />
-              <button className="pill-btn" onClick={() => sendHandoff('note')} disabled={!noteInput.trim()}>
-                <Send size={14} />
-              </button>
-            </div>
+        <section className="glass-panel stack-sm" style={{ padding: 14 }} aria-labelledby="companion-webhook-title">
+          <div className="row">
+            <Webhook size={16} aria-hidden="true" />
+            <h3 id="companion-webhook-title" className="panel-heading">
+              {device.webhookLabel || 'Automation Webhook'}
+            </h3>
           </div>
-
-          <div className="glass-panel stack-sm" style={{ padding: 14 }}>
-            <div className="row">
-              <Webhook size={16} />
-              <strong style={{ fontSize: 14 }}>{device.webhookLabel || 'Automation Webhook'}</strong>
-            </div>
-            <p className="muted" style={{ margin: 0, lineHeight: 1.45 }}>
-              {device.notes}
-            </p>
-            <div className="row">
-              <input
-                className="input-field"
-                placeholder="https://... (optional public webhook)"
-                value={webhookUrl}
-                onChange={(e) => setWebhookUrl(e.target.value)}
-              />
-              <button className="pill-btn" onClick={saveWebhook} disabled={saving}>
-                Save
-              </button>
-            </div>
-            {device.webhookUrl && (
-              <div className="row-wrap">
-                <button className="pill-btn" onClick={() => fireWebhook('ping')}>Test Ping</button>
-                <button className="pill-btn" onClick={() => fireWebhook('mute')}>Mute</button>
-                <button className="pill-btn" onClick={() => fireWebhook('dnd')}>Do Not Disturb</button>
-              </div>
-            )}
+          <p className="muted" style={{ margin: 0, lineHeight: 1.45 }}>
+            {device.notes}
+          </p>
+          <div className="row">
+            <input
+              className="input-field"
+              aria-label="Automation webhook URL"
+              placeholder="https://... (optional public webhook)"
+              value={webhookUrl}
+              onChange={(e) => setWebhookUrl(e.target.value)}
+            />
+            <button type="button" className="pill-btn" onClick={saveWebhook} disabled={saving}>
+              {saving ? 'Saving…' : 'Save'}
+            </button>
           </div>
-        </div>
+          {device.webhookUrl && (
+            <div className="row-wrap">
+              <button type="button" className="pill-btn" onClick={() => fireWebhook('ping')}>Test Ping</button>
+              <button type="button" className="pill-btn" onClick={() => fireWebhook('mute')}>Mute</button>
+              <button type="button" className="pill-btn" onClick={() => fireWebhook('dnd')}>Do Not Disturb</button>
+            </div>
+          )}
+        </section>
       </div>
-    </div>
+    </Sheet>
   );
 }

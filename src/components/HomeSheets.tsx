@@ -20,6 +20,7 @@ import { api } from '../api';
 import type { PowerAction, TelemetryState } from '../types';
 import { AppleSlider } from './AppleSlider';
 import { triggerHapticTick } from '../utils/color';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 
 export function Sheet({
   open,
@@ -40,14 +41,7 @@ export function Sheet({
   onClose: () => void;
   children: ReactNode;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  const dialogRef = useDialogFocus<HTMLDivElement>(open, onClose);
 
   if (!open) return null;
 
@@ -60,8 +54,11 @@ export function Sheet({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         className="modal-sheet"
         style={{ maxWidth }}
+        tabIndex={-1}
+        data-dialog-autofocus
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sheet-handle" aria-hidden="true" />

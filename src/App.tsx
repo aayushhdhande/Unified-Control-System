@@ -92,7 +92,7 @@ export function App() {
     }
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', appearance === 'light' ? '#f2f2f7' : '#08080a');
+      meta.setAttribute('content', appearance === 'light' ? '#e8eef7' : '#0b1120');
     }
   }, [appearance]);
 
@@ -363,7 +363,61 @@ export function App() {
 
       {!laptopModalTab && (
         <>
-          <main className="app-shell">
+          <a className="skip-link" href="#main-content">
+            Skip to main content
+          </a>
+
+          <nav className="side-nav" aria-label="Primary navigation">
+            <div className="side-nav-brand">
+              <div className="side-nav-mark" aria-hidden="true">
+                <Home size={20} strokeWidth={1.9} />
+              </div>
+              <div className="side-nav-brand-copy">
+                <div className="side-nav-title">{config.homeName}</div>
+                <div className="side-nav-sub">Unified Control</div>
+              </div>
+            </div>
+
+            <div className="side-nav-items">
+              <button
+                type="button"
+                className={tab === 'home' ? 'active' : ''}
+                aria-current={tab === 'home' ? 'page' : undefined}
+                onClick={() => setTab('home')}
+              >
+                <Home size={20} strokeWidth={tab === 'home' ? 2 : 1.7} />
+                <span>Home</span>
+              </button>
+              <button
+                type="button"
+                className={tab === 'devices' ? 'active' : ''}
+                aria-current={tab === 'devices' ? 'page' : undefined}
+                onClick={() => setTab('devices')}
+              >
+                <Smartphone size={20} strokeWidth={tab === 'devices' ? 2 : 1.7} />
+                <span>Devices</span>
+              </button>
+              <button
+                type="button"
+                className={tab === 'settings' ? 'active' : ''}
+                aria-current={tab === 'settings' ? 'page' : undefined}
+                onClick={() => setTab('settings')}
+              >
+                <Settings size={20} strokeWidth={tab === 'settings' ? 2 : 1.7} />
+                <span>Settings</span>
+              </button>
+            </div>
+
+            <div className="side-nav-status">
+              <span
+                className={`state-dot ${wsConnected ? 'state-online' : 'state-warn'}`}
+                aria-hidden="true"
+              />
+              <span>{!wsConnected ? 'Reconnecting to laptop' : 'Laptop online'}</span>
+            </div>
+          </nav>
+
+          <main id="main-content" tabIndex={-1} className="app-shell">
             {/* 1. Header & Dynamic Summary Line */}
             <header className="home-header">
               <div className="home-header-copy">
@@ -551,7 +605,7 @@ export function App() {
           </main>
 
           {/* 6. Translucent Bottom Tab Bar */}
-          <nav className="bottom-tab-bar" aria-label="Primary navigation">
+          <nav className="bottom-tab-bar" aria-label="Mobile navigation">
             <div className="bottom-tab-bar-inner">
               <button
                 type="button"

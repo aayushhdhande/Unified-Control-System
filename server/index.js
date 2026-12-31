@@ -1110,8 +1110,6 @@ wss.on('connection', (ws, req, initialAuth) => {
           winControl.mouseScroll(msg.dy);
         } else if (action === 'hscroll') {
           winControl.mouseHScroll(msg.dx);
-        } else if (action === 'zoom') {
-          winControl.mouseZoom(msg.delta);
         }
       } else if (msg.type === 'keyboard') {
         if (!meta.isHost && meta.role === 'media_only') return;

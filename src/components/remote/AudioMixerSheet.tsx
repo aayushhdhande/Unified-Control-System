@@ -77,13 +77,19 @@ export function AudioMixerSheet({
     >
       <div className="stack-md">
         <div className="row-between">
-          <strong style={{ fontSize: 13.5 }}>Playback Output</strong>
-          <button type="button" className="icon-circle-btn" style={{ width: 32, height: 32 }} onClick={load} title="Refresh audio">
-            <RefreshCw size={14} className={loading ? 'spin' : ''} />
+          <h3 className="panel-heading">Playback Output</h3>
+          <button
+            type="button"
+            className="icon-circle-btn icon-circle-sm"
+            onClick={load}
+            title="Refresh audio"
+            aria-label="Refresh audio devices and sessions"
+          >
+            <RefreshCw size={14} className={loading ? 'spin' : ''} aria-hidden="true" />
           </button>
         </div>
 
-        <div className="list-stack">
+        <div className="list-stack" role="group" aria-label="Playback output devices">
           {outputs.length === 0 ? (
             <div className="empty-box" style={{ padding: 14 }}>
               {loading ? 'Loading audio devices…' : 'No active playback devices found.'}
@@ -94,6 +100,7 @@ export function AudioMixerSheet({
                 key={out.id}
                 type="button"
                 className="list-row"
+                aria-pressed={out.isDefault}
                 style={{
                   width: '100%',
                   textAlign: 'left',
@@ -103,20 +110,20 @@ export function AudioMixerSheet({
                 }}
                 onClick={() => selectOutput(out)}
               >
-                <div className="sheet-row-icon" style={{ width: 32, height: 32 }}>
+                <div className="sheet-row-icon" style={{ width: 32, height: 32 }} aria-hidden="true">
                   <Speaker size={15} />
                 </div>
                 <div className="list-row-info">
                   <div className="list-row-title" style={{ fontSize: 13.5 }}>{out.name}</div>
                 </div>
-                {out.isDefault && <Check size={16} />}
+                {out.isDefault && <Check size={16} aria-label="Default output" />}
               </button>
             ))
           )}
         </div>
 
         <div className="stack-sm">
-          <strong style={{ fontSize: 13.5 }}>App Volume Mixer</strong>
+          <h3 className="panel-heading">App Volume Mixer</h3>
           {sessions.length === 0 ? (
             <div className="empty-box" style={{ padding: 14 }}>
               {loading ? 'Loading app sessions…' : 'No active app audio sessions right now.'}
@@ -137,11 +144,13 @@ export function AudioMixerSheet({
                       className={`remote-mute-inline-btn ${s.muted ? 'muted' : ''}`}
                       onClick={() => toggleSessionMute(s)}
                       aria-label={s.muted ? `Unmute ${s.processName}` : `Mute ${s.processName}`}
+                      aria-pressed={s.muted}
                     >
                       {s.muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
                     </button>
                     <input
                       type="range"
+                      className="mixer-volume-slider"
                       min={0}
                       max={100}
                       value={s.muted ? 0 : s.volume}
@@ -150,6 +159,7 @@ export function AudioMixerSheet({
                       onKeyUp={(e) => commitSessionVol(s.pid, Number((e.currentTarget as HTMLInputElement).value))}
                       style={{ flex: 1, accentColor: '#8e8e98' }}
                       aria-label={`${s.displayName || s.processName} volume`}
+                      aria-valuetext={s.muted ? 'Muted' : `${s.volume}%`}
                     />
                   </div>
                 </div>

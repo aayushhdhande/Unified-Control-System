@@ -509,10 +509,9 @@ export function useUnifiedStore() {
 
   const sendMouse = useCallback(
     (payload: {
-      action: 'move' | 'click' | 'down' | 'up' | 'scroll' | 'hscroll' | 'zoom';
+      action: 'move' | 'click' | 'down' | 'up' | 'scroll' | 'hscroll';
       dx?: number;
       dy?: number;
-      delta?: number;
       button?: 'left' | 'right' | 'middle';
     }) => {
       if (wsRef.current?.readyState === WebSocket.OPEN) {

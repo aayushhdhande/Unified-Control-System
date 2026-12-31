@@ -249,8 +249,8 @@ export function LaptopModal({
   return (
     <div className="device-page" role="region" aria-label={config.laptopDevice.name}>
       <header className="device-page-header">
-        <button className="icon-circle-btn" onClick={onClose} aria-label="Back to Home" title="Back">
-          <ChevronLeft size={22} />
+        <button type="button" className="icon-circle-btn" onClick={onClose} aria-label="Back to Home" title="Back">
+          <ChevronLeft size={22} aria-hidden="true" />
         </button>
         <div className="device-page-title-block">
           <h1 className="device-page-title">{config.laptopDevice.name}</h1>
@@ -262,12 +262,13 @@ export function LaptopModal({
           </p>
         </div>
         <button
+          type="button"
           className="icon-circle-btn"
           onClick={() => onRequestPower('lock')}
           aria-label="Lock Laptop"
           title="Lock Laptop"
         >
-          <Lock size={17} />
+          <Lock size={17} aria-hidden="true" />
         </button>
       </header>
 

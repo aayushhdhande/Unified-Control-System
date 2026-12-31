@@ -82,7 +82,11 @@ pub fn status_html(state: &ServerState, lan_url: &str, autostart: bool, log_tail
   * {{ box-sizing: border-box; }}
   html, body {{
     margin: 0; padding: 0; min-height: 100vh;
-    background: radial-gradient(circle at 50% 0%, #1c1f29 0%, #09090b 65%);
+    background:
+      radial-gradient(ellipse 90% 62% at 15% -6%, rgba(56, 114, 198, 0.44) 0%, transparent 60%),
+      radial-gradient(ellipse 82% 58% at 92% 16%, rgba(40, 134, 168, 0.26) 0%, transparent 58%),
+      radial-gradient(ellipse 88% 60% at 74% 96%, rgba(92, 66, 158, 0.34) 0%, transparent 62%),
+      linear-gradient(155deg, #0c1426 0%, #0d1322 48%, #111122 100%);
     color: #f5f5f7;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "SF Pro Text", sans-serif;
     display: flex; align-items: center; justify-content: center;
@@ -90,8 +94,10 @@ pub fn status_html(state: &ServerState, lan_url: &str, autostart: bool, log_tail
   }}
   .card {{
     width: min(480px, calc(100vw - 36px));
-    background: rgba(28, 28, 30, 0.88);
-    border: 1px solid rgba(255,255,255,0.08);
+    background: rgba(24, 28, 36, 0.72);
+    backdrop-filter: blur(22px) saturate(140%);
+    -webkit-backdrop-filter: blur(22px) saturate(140%);
+    border: 1px solid rgba(255,255,255,0.10);
     border-radius: 24px;
     padding: 28px;
     box-shadow: 0 24px 60px rgba(0,0,0,0.45);
@@ -219,119 +225,252 @@ pub fn desktop_bar_init_script(lan_url: &str, autostart: bool) -> String {
     const style = document.createElement('style');
     style.id = '__ucs_desktop_bar_style';
     style.textContent = `
-      html {{ scroll-padding-top: 48px; }}
-      body {{ padding-top: 44px !important; }}
-      .toast-stack {{ top: 58px !important; }}
-      .device-page, .trackpad-page {{ top: 44px !important; height: calc(100dvh - 44px) !important; }}
-      .modal-backdrop {{ top: 44px !important; }}
+      :root {{ --ucs-bar-h: 48px; }}
+      html {{ scroll-padding-top: calc(var(--ucs-bar-h) + 8px); }}
+      body {{ padding-top: var(--ucs-bar-h) !important; }}
+      .app-shell {{ min-height: calc(100dvh - var(--ucs-bar-h)) !important; }}
+      .side-nav {{ top: var(--ucs-bar-h) !important; }}
+      .toast-stack {{ top: calc(var(--ucs-bar-h) + 10px) !important; }}
+      .skip-link {{ top: calc(var(--ucs-bar-h) + 8px) !important; }}
+      .device-page, .trackpad-page {{
+        top: var(--ucs-bar-h) !important;
+        height: calc(100dvh - var(--ucs-bar-h)) !important;
+      }}
+      .modal-backdrop {{ top: var(--ucs-bar-h) !important; }}
+
       #__ucs_desktop_bar {{
         position: fixed;
         top: 0; left: 0; right: 0;
-        height: 44px;
+        height: var(--ucs-bar-h);
         z-index: 99999;
+        box-sizing: border-box;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 8px;
-        padding: 0 12px;
-        background: rgba(16, 16, 19, 0.96);
-        border-bottom: 1px solid rgba(255,255,255,0.08);
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        gap: 10px;
+        padding: 0 14px;
+        background: var(--nav-bg, rgba(20, 20, 22, 0.86));
+        background: color-mix(in srgb, var(--nav-bg, #141416) 86%, transparent);
+        -webkit-backdrop-filter: blur(26px) saturate(170%);
+        backdrop-filter: blur(26px) saturate(170%);
+        border-bottom: 1px solid var(--hairline-strong, rgba(255,255,255,0.12));
+        box-shadow: 0 1px 0 rgba(0,0,0,0.16);
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
         font-size: 12.5px;
-        color: #f5f5f7;
+        font-weight: 500;
+        letter-spacing: -0.006em;
+        color: var(--ink, #f5f5f7);
         user-select: none;
+        -webkit-user-select: none;
       }}
-      #__ucs_desktop_bar .ucs-left, #__ucs_desktop_bar .ucs-right {{
-        display: flex; align-items: center; gap: 6px; min-width: 0;
+      #__ucs_desktop_bar *,
+      #__ucs_desktop_bar *::before,
+      #__ucs_desktop_bar *::after {{ box-sizing: border-box; }}
+      #__ucs_desktop_bar .ucs-left {{
+        display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto;
+      }}
+      #__ucs_desktop_bar .ucs-right {{
+        display: flex; align-items: center; gap: 6px; flex: 0 0 auto;
+      }}
+      #__ucs_desktop_bar .ucs-status {{
+        display: inline-flex; align-items: center; gap: 7px; flex: 0 0 auto;
       }}
       #__ucs_desktop_bar .ucs-dot {{
-        width: 8px; height: 8px; border-radius: 999px; background: #34c759; flex-shrink: 0;
+        width: 8px; height: 8px; border-radius: 999px; background: #30d158; flex-shrink: 0;
+        box-shadow: 0 0 0 3px rgba(48, 209, 88, 0.18);
       }}
       #__ucs_desktop_bar .ucs-label {{
         font-weight: 600; white-space: nowrap;
       }}
+      #__ucs_desktop_bar .ucs-sep {{
+        width: 1px; height: 16px; margin: 0 2px; flex-shrink: 0;
+        background: var(--hairline-strong, rgba(255,255,255,0.12));
+      }}
       #__ucs_desktop_bar .ucs-url {{
-        color: rgba(235,235,245,0.68);
-        background: rgba(255,255,255,0.06);
-        border: 1px solid rgba(255,255,255,0.08);
+        display: inline-flex; align-items: center;
+        height: 28px;
+        min-width: 0;
+        max-width: 220px;
+        flex: 0 1 auto;
+        padding: 0 11px;
         border-radius: 999px;
-        padding: 4px 10px;
+        border: 1px solid var(--hairline, rgba(255,255,255,0.08));
+        background: rgba(255,255,255,0.06);
+        background: color-mix(in srgb, var(--ink, #f5f5f7) 6%, transparent);
+        color: var(--ink-secondary, rgba(235,235,245,0.74));
+        font-family: ui-monospace, "SF Mono", Consolas, monospace;
         font-size: 11.5px;
-        font-family: ui-monospace, Consolas, monospace;
+        letter-spacing: -0.01em;
         cursor: pointer;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
-        max-width: 220px;
+        transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+      }}
+      #__ucs_desktop_bar .ucs-url:hover {{
+        background: color-mix(in srgb, var(--ink, #f5f5f7) 11%, transparent);
+        border-color: var(--hairline-strong, rgba(255,255,255,0.12));
+        color: var(--ink, #f5f5f7);
+      }}
+      #__ucs_desktop_bar .ucs-title {{
+        position: absolute;
+        left: 50%; top: 50%;
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+        white-space: nowrap;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        color: var(--ink-secondary, rgba(235,235,245,0.74));
       }}
       #__ucs_desktop_bar button.ucs-btn {{
         appearance: none;
-        border: 1px solid rgba(255,255,255,0.1);
-        background: rgba(255,255,255,0.07);
-        color: #f5f5f7;
+        -webkit-appearance: none;
+        position: relative;
+        display: inline-flex; align-items: center; justify-content: center;
+        height: 28px;
+        padding: 0 11px;
         border-radius: 999px;
-        padding: 5px 11px;
+        border: 1px solid var(--hairline, rgba(255,255,255,0.08));
+        background: rgba(255,255,255,0.06);
+        background: color-mix(in srgb, var(--ink, #f5f5f7) 6%, transparent);
+        color: var(--ink, #f5f5f7);
+        font: inherit;
         font-size: 12px;
         font-weight: 600;
-        cursor: pointer;
+        letter-spacing: -0.004em;
+        line-height: 1;
         white-space: nowrap;
-        line-height: 1.1;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
       }}
-      #__ucs_desktop_bar button.ucs-btn:hover {{ background: rgba(255,255,255,0.14); }}
+      #__ucs_desktop_bar button.ucs-icon-btn {{
+        width: 28px;
+        padding: 0;
+        border-radius: 999px;
+      }}
+      #__ucs_desktop_bar button.ucs-btn svg {{
+        width: 15px; height: 15px; display: block; flex-shrink: 0;
+      }}
+      #__ucs_desktop_bar button.ucs-btn:hover {{
+        background: color-mix(in srgb, var(--ink, #f5f5f7) 12%, transparent);
+        border-color: var(--hairline-strong, rgba(255,255,255,0.14));
+      }}
+      #__ucs_desktop_bar button.ucs-btn:active {{ transform: scale(0.96); }}
+      #__ucs_desktop_bar button.ucs-btn:focus-visible,
+      #__ucs_desktop_bar .ucs-url:focus-visible {{
+        outline: 2px solid var(--ink, #f5f5f7);
+        outline-offset: 2px;
+      }}
       #__ucs_desktop_bar button.ucs-btn.ucs-stop {{
-        background: rgba(255,69,58,0.16);
+        background: rgba(255, 69, 58, 0.14);
+        border-color: rgba(255, 69, 58, 0.28);
         color: #ff6961;
-        border-color: rgba(255,69,58,0.3);
+      }}
+      #__ucs_desktop_bar button.ucs-btn.ucs-stop:hover {{
+        background: rgba(255, 69, 58, 0.22);
+        border-color: rgba(255, 69, 58, 0.38);
       }}
       #__ucs_desktop_bar button.ucs-btn.ucs-on {{
-        background: rgba(52,199,89,0.16);
+        background: rgba(48, 209, 88, 0.16);
+        border-color: rgba(48, 209, 88, 0.3);
         color: #6ee790;
-        border-color: rgba(52,199,89,0.3);
       }}
-      @media (max-width: 640px) {{
-        #__ucs_desktop_bar .ucs-label, #__ucs_desktop_bar .ucs-hide-sm {{ display: none; }}
+      #__ucs_desktop_bar button.ucs-icon-btn.ucs-on::after {{
+        content: '';
+        position: absolute;
+        top: 4px; right: 4px;
+        width: 6px; height: 6px;
+        border-radius: 999px;
+        background: #30d158;
+        box-shadow: 0 0 0 1.5px var(--nav-bg, #141416);
+      }}
+      #__ucs_desktop_bar button.ucs-btn.ucs-has-update {{
+        background: rgba(100, 181, 246, 0.16);
+        border-color: rgba(100, 181, 246, 0.32);
+        color: #64b5f6;
+      }}
+      #__ucs_desktop_bar button.ucs-icon-btn.ucs-has-update::after {{
+        content: '';
+        position: absolute;
+        top: 4px; right: 4px;
+        width: 6px; height: 6px;
+        border-radius: 999px;
+        background: #64b5f6;
+        box-shadow: 0 0 0 1.5px var(--nav-bg, #141416);
+      }}
+      [data-appearance='light'] #__ucs_desktop_bar button.ucs-btn.ucs-stop {{ color: #c62828; }}
+      [data-appearance='light'] #__ucs_desktop_bar button.ucs-btn.ucs-on {{ color: #1a7f37; }}
+      [data-appearance='light'] #__ucs_desktop_bar button.ucs-btn.ucs-has-update {{ color: #1458a6; }}
+      @media (max-width: 940px) {{
+        #__ucs_desktop_bar .ucs-title {{ display: none; }}
+      }}
+      @media (max-width: 780px) {{
+        #__ucs_desktop_bar .ucs-label {{ display: none !important; }}
+        #__ucs_desktop_bar .ucs-hide-sm {{ display: none !important; }}
+        #__ucs_desktop_bar .ucs-url {{ max-width: 170px; }}
+      }}
+      @media (prefers-reduced-motion: reduce) {{
+        #__ucs_desktop_bar .ucs-btn,
+        #__ucs_desktop_bar .ucs-url {{ transition: none; }}
       }}
     `;
     document.head.appendChild(style);
 
     const bar = document.createElement('div');
     bar.id = '__ucs_desktop_bar';
+    bar.setAttribute('role', 'toolbar');
+    bar.setAttribute('aria-label', 'Desktop controls');
     bar.innerHTML = `
       <div class="ucs-left">
-        <span class="ucs-dot"></span>
-        <span class="ucs-label">Server Running</span>
-        <button class="ucs-url" id="__ucs_copy_url" title="Copy phone URL">${{LAN_URL}}</button>
+        <span class="ucs-status" title="Backend server is running">
+          <span class="ucs-dot"></span>
+          <span class="ucs-label">Server Running</span>
+        </span>
+        <span class="ucs-sep ucs-hide-sm" aria-hidden="true"></span>
+        <button class="ucs-url" id="__ucs_copy_url" type="button" title="Copy phone URL">${{LAN_URL}}</button>
       </div>
+      <div class="ucs-title" aria-hidden="true">Unified Control System</div>
       <div class="ucs-right">
-        <button class="ucs-btn ucs-hide-sm" id="__ucs_fw" title="Allow LAN and Hotspot ports in Windows Firewall">Firewall</button>
-        <button class="ucs-btn ucs-hide-sm" id="__ucs_update" title="Check GitHub repo for updates and pull">Updates</button>
-        <button class="ucs-btn ucs-hide-sm" id="__ucs_autostart"></button>
-        <button class="ucs-btn ucs-hide-sm" id="__ucs_browser" title="Open in default browser">Browser</button>
-        <button class="ucs-btn" id="__ucs_restart" title="Restart backend server">Restart</button>
-        <button class="ucs-btn ucs-stop" id="__ucs_stop" title="Stop backend server">Stop Server</button>
-        <button class="ucs-btn" id="__ucs_tray" title="Hide window to system tray to free RAM">Tray</button>
+        <button class="ucs-btn ucs-icon-btn ucs-hide-sm" id="__ucs_fw" type="button" aria-label="Allow LAN and Hotspot ports in Windows Firewall" title="Allow LAN and Hotspot ports in Windows Firewall">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        </button>
+        <button class="ucs-btn ucs-icon-btn ucs-hide-sm" id="__ucs_update" type="button" aria-label="Check GitHub repo for updates and pull" title="Check GitHub repo for updates and pull">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M5 21h14"/></svg>
+        </button>
+        <button class="ucs-btn ucs-icon-btn ucs-hide-sm" id="__ucs_autostart" type="button" aria-label="Start on Windows login" title="Start on Windows login">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>
+        </button>
+        <button class="ucs-btn ucs-icon-btn ucs-hide-sm" id="__ucs_browser" type="button" aria-label="Open in default browser" title="Open in default browser">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z"/></svg>
+        </button>
+        <span class="ucs-sep ucs-hide-sm" aria-hidden="true"></span>
+        <button class="ucs-btn" id="__ucs_restart" type="button" title="Restart backend server">Restart</button>
+        <button class="ucs-btn ucs-stop" id="__ucs_stop" type="button" title="Stop backend server">Stop Server</button>
+        <button class="ucs-btn" id="__ucs_tray" type="button" title="Hide window to system tray to free RAM">Tray</button>
       </div>
     `;
     document.body.prepend(bar);
 
     const autoBtn = document.getElementById('__ucs_autostart');
     function syncAuto() {{
-      autoBtn.textContent = AUTO_START ? 'Startup: On' : 'Startup: Off';
-      autoBtn.className = AUTO_START ? 'ucs-btn ucs-hide-sm ucs-on' : 'ucs-btn ucs-hide-sm';
+      autoBtn.classList.toggle('ucs-on', AUTO_START);
+      autoBtn.setAttribute('aria-pressed', AUTO_START ? 'true' : 'false');
+      autoBtn.setAttribute('aria-label', AUTO_START ? 'Start on Windows login: On' : 'Start on Windows login: Off');
+      autoBtn.title = AUTO_START ? 'Start automatically on Windows login: On' : 'Start automatically on Windows login: Off';
     }}
     syncAuto();
 
     window.__UCS_SET_AUTOSTART__ = (val) => {{ AUTO_START = Boolean(val); syncAuto(); }};
+
+    const updateBtn = document.getElementById('__ucs_update');
     window.__UCS_SET_UPDATE__ = (label) => {{
-      const el = document.getElementById('__ucs_update');
-      if (!el) return;
-      if (label) {{
-        el.textContent = label;
-        el.className = 'ucs-btn ucs-hide-sm ucs-on';
-      }} else {{
-        el.textContent = 'Updates';
-        el.className = 'ucs-btn ucs-hide-sm';
-      }}
+      if (!updateBtn) return;
+      const has = Boolean(label);
+      updateBtn.classList.toggle('ucs-has-update', has);
+      updateBtn.setAttribute('aria-label', has ? `Updates available: ${{label}}` : 'Check GitHub repo for updates and pull');
+      updateBtn.title = has ? `${{label}} — check for updates` : 'Check GitHub repo for updates and pull';
     }};
     window.__UCS_SET_LAN_URL__ = (u) => {{
       const el = document.getElementById('__ucs_copy_url');
@@ -339,7 +478,7 @@ pub fn desktop_bar_init_script(lan_url: &str, autostart: bool) -> String {
     }};
 
     document.getElementById('__ucs_fw').onclick = () => post('setup_firewall');
-    document.getElementById('__ucs_update').onclick = () => post('check_updates');
+    updateBtn.onclick = () => post('check_updates');
 
     document.getElementById('__ucs_copy_url').onclick = (e) => {{
       post('copy_lan');

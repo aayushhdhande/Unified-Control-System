@@ -211,10 +211,11 @@ export function SystemTab({
       {/* Master Volume */}
       <div className="glass-panel stack-sm" style={{ padding: 16 }}>
         <div className="row-between">
-          <strong style={{ fontSize: 14 }}>Volume</strong>
+          <h3 className="panel-heading">Volume</h3>
           <button
             type="button"
             className={`pill-btn pill-sm ${telemetry.audio.muted ? 'danger' : ''}`}
+            aria-pressed={telemetry.audio.muted}
             onClick={() => api.setMute('toggle').then(onRefresh).catch(() => {})}
           >
             {telemetry.audio.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
@@ -277,8 +278,8 @@ export function SystemTab({
       <div className="glass-panel stack-sm" style={{ padding: 16 }}>
         <div className="row-between">
           <div className="row" style={{ gap: 7 }}>
-            <Clipboard size={16} />
-            <strong style={{ fontSize: 14 }}>Clipboard Sync</strong>
+            <Clipboard size={16} aria-hidden="true" />
+            <h3 className="panel-heading">Clipboard Sync</h3>
           </div>
           <div className="row" style={{ gap: 6 }}>
             <button type="button" className="pill-btn pill-sm" disabled={clipBusy} onClick={pullClipboard}>
@@ -292,6 +293,7 @@ export function SystemTab({
         </div>
         <textarea
           className="input-field"
+          aria-label="Clipboard text to push to the laptop"
           rows={2}
           style={{ resize: 'vertical', fontSize: 13 }}
           placeholder="Paste text to push to laptop, or tap Pull to fetch laptop clipboard…"
@@ -304,13 +306,19 @@ export function SystemTab({
       <div className="glass-panel stack-sm" style={{ padding: 16 }}>
         <div className="row-between">
           <div className="row" style={{ gap: 7 }}>
-            <Upload size={16} />
-            <strong style={{ fontSize: 14 }}>Quick File Drop</strong>
+            <Upload size={16} aria-hidden="true" />
+            <h3 className="panel-heading">Quick File Drop</h3>
           </div>
           <button type="button" className="pill-btn pill-sm" disabled={uploading} onClick={() => fileRef.current?.click()}>
             {uploading ? 'Uploading…' : 'Send File'}
           </button>
-          <input ref={fileRef} type="file" style={{ display: 'none' }} onChange={(e) => handleUpload(e.target.files?.[0])} />
+          <input
+            ref={fileRef}
+            type="file"
+            aria-label="Choose a file to send to the laptop"
+            style={{ display: 'none' }}
+            onChange={(e) => handleUpload(e.target.files?.[0])}
+          />
         </div>
         <div className="muted" style={{ fontSize: 12 }}>
           Drops directly into Downloads\UnifiedControlSystem (max 250 MB).
@@ -330,13 +338,14 @@ export function SystemTab({
       {/* Process Manager Lite (Opt-In) */}
       <div className="glass-panel stack-sm" style={{ padding: 16 }}>
         <div className="row-between">
-          <strong style={{ fontSize: 14 }}>Process Manager</strong>
+          <h3 className="panel-heading">Process Manager</h3>
           <div className="row" style={{ gap: 6 }}>
             {showProcesses && (
               <button
                 type="button"
-                className="icon-circle-btn"
-                style={{ width: 30, height: 30 }}
+                className="icon-circle-btn icon-circle-sm"
+                aria-label="Refresh running processes"
+                title="Refresh processes"
                 onClick={() => api.getProcesses().then((r) => setProcesses(r.processes || [])).catch(() => {})}
               >
                 <RefreshCw size={13} />
@@ -362,6 +371,7 @@ export function SystemTab({
                     type="button"
                     className="window-close-btn"
                     title={`Terminate ${p.name}`}
+                    aria-label={`Terminate ${p.name}`}
                     onClick={() =>
                       api
                         .killProcess(p.pid)
@@ -444,12 +454,13 @@ export function SystemTab({
       {/* Open Link in Preferred Browser */}
       <form className="glass-panel stack-sm" onSubmit={handleOpenUrl} style={{ padding: 16 }}>
         <div className="row">
-          <ExternalLink size={16} />
-          <strong style={{ fontSize: 14 }}>Open Link in {preferredLabel}</strong>
+          <ExternalLink size={16} aria-hidden="true" />
+          <h3 className="panel-heading">Open Link in {preferredLabel}</h3>
         </div>
         <div className="row">
           <input
             className="input-field"
+            aria-label={`URL to open in ${preferredLabel}`}
             placeholder="https://youtube.com/..."
             value={openUrl}
             onChange={(e) => setOpenUrl(e.target.value)}
@@ -462,7 +473,7 @@ export function SystemTab({
 
       {/* Network Addresses */}
       <div className="glass-panel stack-sm" style={{ padding: 16 }}>
-        <strong style={{ fontSize: 14 }}>Network Addresses</strong>
+        <h3 className="panel-heading">Network Addresses</h3>
         {telemetry.lanAddresses.length === 0 ? (
           <div className="muted">No active LAN adapter detected.</div>
         ) : (

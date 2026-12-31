@@ -46,15 +46,15 @@ export function DevicesView({
   };
 
   return (
-    <div className="stack-md">
-      <div className="glass-panel stack-sm">
+    <div className="devices-view stack-md">
+      <section className="glass-panel stack-sm" aria-labelledby="managed-devices-title">
         <div className="row-between">
           <div>
-            <strong style={{ fontSize: 16 }}>Managed Devices</strong>
+            <h2 id="managed-devices-title" className="panel-title">Managed Devices</h2>
             <div className="muted">Tap any device to control or configure</div>
           </div>
           {isHost && (
-            <button className="pill-btn primary" style={{ whiteSpace: 'nowrap', flexShrink: 0 }} onClick={onOpenPair}>
+            <button type="button" className="pill-btn primary" style={{ whiteSpace: 'nowrap', flexShrink: 0 }} onClick={onOpenPair}>
               <Plus size={15} />
               Pair Device
             </button>
@@ -62,7 +62,7 @@ export function DevicesView({
         </div>
 
         <div className="list-stack" style={{ marginTop: 6 }}>
-          <div className="list-row" style={{ cursor: 'pointer' }} onClick={onOpenLaptop}>
+          <button type="button" className="list-row list-row-button" onClick={onOpenLaptop}>
             <div className="tile-icon-badge" style={{ width: 40, height: 40, background: '#4a78b5' }}>
               <Laptop size={18} color="#fff" strokeWidth={1.8} />
             </div>
@@ -73,15 +73,15 @@ export function DevicesView({
               </div>
             </div>
             <span className="tile-badge-pill online">Online</span>
-          </div>
+          </button>
 
           {state.config.companionDevices.map((dev) => {
             const Icon = dev.type === 'ipad' ? Tablet : Smartphone;
             const online = state.presence.some((p) => p.type === dev.type);
             return (
-              <div
-                className="list-row"
-                style={{ cursor: 'pointer' }}
+              <button
+                type="button"
+                className="list-row list-row-button"
                 key={dev.id}
                 onClick={() => onOpenCompanion(dev)}
               >
@@ -104,21 +104,22 @@ export function DevicesView({
                 <span className={`tile-badge-pill ${online ? 'online' : ''}`}>
                   {online ? 'Live' : dev.optional ? 'Optional' : 'Ready'}
                 </span>
-              </div>
+              </button>
             );
           })}
         </div>
-      </div>
+      </section>
 
       {/* Cross-device Handoff */}
-      <form className="glass-panel stack-sm" onSubmit={sendHandoff}>
-        <strong style={{ fontSize: 16 }}>Cross-Device Handoff</strong>
+      <form className="glass-panel stack-sm" onSubmit={sendHandoff} aria-labelledby="handoff-title">
+        <h2 id="handoff-title" className="panel-title">Cross-Device Handoff</h2>
         <p className="muted" style={{ margin: 0 }}>
           Beam a chime, URL, or clipboard note straight to any phone, iPad, or laptop browser open on your Wi-Fi.
         </p>
         <div className="row-wrap">
           <select
             className="input-field"
+            aria-label="Handoff target device"
             style={{ width: 'auto', minWidth: 140 }}
             value={targetType}
             onChange={(e) => setTargetType(e.target.value)}
@@ -129,6 +130,7 @@ export function DevicesView({
           </select>
           <select
             className="input-field"
+            aria-label="Handoff content type"
             style={{ width: 'auto', minWidth: 140 }}
             value={kind}
             onChange={(e) => setKind(e.target.value as 'ping' | 'url' | 'note')}
@@ -142,6 +144,7 @@ export function DevicesView({
         {kind !== 'ping' && (
           <input
             className="input-field"
+            aria-label={kind === 'url' ? 'Web link to send' : 'Text or snippet to send'}
             placeholder={kind === 'url' ? 'https://...' : 'Type text or snippet to beam...'}
             value={value}
             onChange={(e) => setValue(e.target.value)}
@@ -156,9 +159,9 @@ export function DevicesView({
       </form>
 
       {/* Paired Controllers */}
-      <div className="glass-panel stack-sm">
+      <section className="glass-panel stack-sm" aria-labelledby="paired-controllers-title">
         <div className="row-between">
-          <strong style={{ fontSize: 16 }}>Paired Controllers</strong>
+          <h2 id="paired-controllers-title" className="panel-title">Paired Controllers</h2>
           <span className="muted">{state.pairedClients.length} paired</span>
         </div>
         {state.pairedClients.length === 0 ? (
@@ -185,7 +188,7 @@ export function DevicesView({
                     {isHost && (
                       <select
                         className="input-field"
-                        style={{ width: 'auto', minHeight: 34, padding: '4px 8px', fontSize: 12 }}
+                        style={{ width: 'auto', minHeight: 44, padding: '4px 8px', fontSize: 12 }}
                         value={client.role || 'full'}
                         onChange={(e) =>
                           api
@@ -206,7 +209,7 @@ export function DevicesView({
                     <button
                       type="button"
                       className="icon-circle-btn tone-danger"
-                      style={{ width: 38, height: 38, flexShrink: 0 }}
+                      style={{ flexShrink: 0 }}
                       onClick={() => setConfirmRemove(client)}
                       title={`Remove ${client.name}`}
                       aria-label={`Remove ${client.name}`}
@@ -219,12 +222,12 @@ export function DevicesView({
             })}
           </div>
         )}
-      </div>
+      </section>
 
       {/* Wake-on-LAN LAN Devices */}
       {(state.config.wakeDevices || []).length > 0 && (
-        <div className="glass-panel stack-sm">
-          <strong style={{ fontSize: 16 }}>Wake-on-LAN</strong>
+        <section className="glass-panel stack-sm" aria-labelledby="wol-title">
+          <h2 id="wol-title" className="panel-title">Wake-on-LAN</h2>
           <div className="list-stack">
             {(state.config.wakeDevices || []).map((wd) => (
               <div className="list-row" key={wd.id}>
@@ -248,7 +251,7 @@ export function DevicesView({
               </div>
             ))}
           </div>
-        </div>
+        </section>
       )}
 
       <Sheet
