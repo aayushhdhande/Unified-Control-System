@@ -1,5 +1,6 @@
 import http from 'node:http';
 import https from 'node:https';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -37,7 +38,27 @@ function createServerInstance() {
 const server = createServerInstance();
 const wss = new WebSocketServer({ noServer: true });
 const UPLOAD_DIR = path.join(os.homedir(), 'Downloads', 'UnifiedControlSystem');
+const OUTBOX_DIR = path.join(os.tmpdir(), 'ucs-outbox');
 const MAX_UPLOAD_BYTES = 250 * 1024 * 1024; // 250 MB
+const OUTBOX_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const outgoingFiles = new Map(); // id -> { id, filename, filePath, size, mime, key, targetIds, fromName, deleteOnFinish, expiresAt }
+
+function cleanupOutgoingEntry(id) {
+  const entry = outgoingFiles.get(id);
+  if (!entry) return;
+  outgoingFiles.delete(id);
+  if (entry.deleteOnFinish && entry.filePath) {
+    try { if (fs.existsSync(entry.filePath)) fs.unlinkSync(entry.filePath); } catch { /* ignore */ }
+  }
+}
+
+const outboxSweep = setInterval(() => {
+  const now = Date.now();
+  for (const [id, entry] of outgoingFiles.entries()) {
+    if (now >= entry.expiresAt) cleanupOutgoingEntry(id);
+  }
+}, 60_000);
+if (outboxSweep.unref) outboxSweep.unref();
 
 app.use(express.json({ limit: '1mb' }));
 
@@ -106,6 +127,33 @@ app.get('/api/devices/laptop/media/artwork/:hash', async (req, res) => {
   res.end(art.buffer);
 });
 
+// One-time keyed download endpoint for Laptop -> Phone file offers (before requireAuth so native <a> download streams cleanly on iOS/Android)
+app.get('/api/files/outgoing/:id/download', (req, res) => {
+  const entry = outgoingFiles.get(String(req.params.id || ''));
+  if (!entry || Date.now() >= entry.expiresAt) {
+    if (entry) cleanupOutgoingEntry(entry.id);
+    return res.status(404).json({ ok: false, error: 'File offer expired or not found.' });
+  }
+  const provided = String(req.query.key || '');
+  const a = Buffer.from(provided);
+  const b = Buffer.from(entry.key);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(403).json({ ok: false, error: 'Invalid download key.' });
+  }
+  if (!fs.existsSync(entry.filePath)) {
+    cleanupOutgoingEntry(entry.id);
+    return res.status(404).json({ ok: false, error: 'File no longer exists on laptop.' });
+  }
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Type', entry.mime || 'application/octet-stream');
+  res.download(entry.filePath, entry.filename, (err) => {
+    if (!err && entry.targetIds.size <= 1 && entry.deleteOnFinish) {
+      const t = setTimeout(() => cleanupOutgoingEntry(entry.id), 15_000);
+      if (t.unref) t.unref();
+    }
+  });
+});
+
 // Track live connected WebSocket clients (phones, tablets, laptop browser)
 const liveSockets = new Map(); // ws -> { clientId, deviceName, deviceType, isHost, role, battery, connectedAt, isAlive }
 let lastBatteryAlertState = null;
@@ -158,6 +206,7 @@ function getPresenceList() {
       isHost: meta.isHost,
       role: meta.role || 'full',
       battery: meta.battery || null,
+      receiving: Boolean(meta.receiving),
       connectedAt: meta.connectedAt,
       online: true,
     });
@@ -447,7 +496,7 @@ app.patch('/api/settings', (req, res) => {
   if (typeof req.body?.homeName === 'string' && req.body.homeName.trim()) {
     patch.homeName = req.body.homeName.trim().slice(0, 48);
   }
-  if (['twilight', 'aurora', 'dusk', 'midnight', 'morning'].includes(req.body?.theme)) {
+  if (['oled', 'twilight', 'aurora', 'dusk', 'midnight', 'morning'].includes(req.body?.theme)) {
     patch.theme = req.body.theme;
   }
   if (Number.isFinite(Number(req.body?.shutdownDelaySec))) {
@@ -697,6 +746,179 @@ app.get('/api/devices/laptop/files/:name', (req, res) => {
   const full = path.join(UPLOAD_DIR, safe);
   if (!fs.existsSync(full)) return res.status(404).end();
   res.download(full, safe);
+});
+
+function getReadyReceivers(targetId = '') {
+  const cleanTarget = String(targetId || '').trim();
+  const sockets = [];
+  for (const [ws, meta] of liveSockets.entries()) {
+    if (!meta.authenticated || !meta.receiving || ws.readyState !== 1) continue;
+    if (cleanTarget && cleanTarget !== 'all' && meta.clientId !== cleanTarget) continue;
+    sockets.push([ws, meta]);
+  }
+  return sockets;
+}
+
+function dispatchFileOffer({ filename, filePath, size, mime, fromName, deleteOnFinish, targetId }) {
+  const ready = getReadyReceivers(targetId);
+  if (ready.length === 0) {
+    if (deleteOnFinish && filePath) {
+      try { if (fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch { /* ignore */ }
+    }
+    return {
+      ok: false,
+      status: 409,
+      error: 'No device is Ready to Receive. Open this site on your phone and tap Ready to Receive first.',
+    };
+  }
+
+  const id = crypto.randomBytes(10).toString('base64url');
+  const key = crypto.randomBytes(18).toString('base64url');
+  const expiresAt = Date.now() + OUTBOX_TTL_MS;
+  const targetIds = new Set(ready.map(([, m]) => m.clientId));
+
+  outgoingFiles.set(id, {
+    id,
+    filename,
+    filePath,
+    size,
+    mime: mime || 'application/octet-stream',
+    key,
+    targetIds,
+    fromName,
+    deleteOnFinish: Boolean(deleteOnFinish),
+    expiresAt,
+  });
+
+  const payload = {
+    id,
+    filename,
+    size,
+    mime: mime || 'application/octet-stream',
+    fromName,
+    downloadUrl: `/api/files/outgoing/${encodeURIComponent(id)}/download?key=${encodeURIComponent(key)}`,
+    expiresAt,
+  };
+
+  for (const [ws] of ready) {
+    try {
+      ws.send(JSON.stringify({ type: 'file_offer', payload }));
+    } catch { /* ignore broken socket */ }
+  }
+
+  return {
+    ok: true,
+    offer: { id, filename, size, sentTo: ready.map(([, m]) => ({ id: m.clientId, name: m.deviceName })) },
+  };
+}
+
+// Laptop -> Phone file transfer (streamed to temp outbox, pushed ONLY to Ready-to-Receive devices)
+app.post('/api/devices/laptop/files/send', (req, res) => {
+  const targetId = String(req.headers['x-target-id'] || req.query.targetId || '').trim();
+  if (getReadyReceivers(targetId).length === 0) {
+    req.resume();
+    return res.status(409).json({
+      ok: false,
+      error: 'No device is Ready to Receive. Open this site on your phone and tap Ready to Receive first.',
+    });
+  }
+
+  const rawName = req.headers['x-file-name'] || req.query.name || `file-${Date.now()}.bin`;
+  const safeName = sanitizeUploadFilename(decodeURIComponent(String(rawName)));
+  const mime = String(req.headers['x-file-mime'] || 'application/octet-stream').slice(0, 120);
+  const fromName = req.auth.isHost
+    ? (configStore.get().laptopDevice?.name || 'Laptop')
+    : (req.auth.client?.name || 'Device');
+
+  try {
+    fs.mkdirSync(OUTBOX_DIR, { recursive: true });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: `Cannot access temp outbox: ${err.message}` });
+  }
+
+  const tempPath = path.join(OUTBOX_DIR, `${Date.now()}-${crypto.randomBytes(4).toString('hex')}-${safeName}`);
+  const out = fs.createWriteStream(tempPath);
+  let bytes = 0;
+  let aborted = false;
+
+  const cleanup = () => {
+    out.destroy();
+    try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch { /* ignore */ }
+  };
+
+  req.on('data', (chunk) => {
+    if (aborted) return;
+    bytes += chunk.length;
+    if (bytes > MAX_UPLOAD_BYTES) {
+      aborted = true;
+      cleanup();
+      if (!res.headersSent) res.status(413).json({ ok: false, error: 'File exceeds 250 MB limit.' });
+      req.destroy();
+    }
+  });
+
+  req.on('aborted', () => {
+    if (!aborted) {
+      aborted = true;
+      cleanup();
+    }
+  });
+
+  out.on('error', (err) => {
+    if (!aborted) {
+      aborted = true;
+      cleanup();
+      if (!res.headersSent) res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  out.on('finish', () => {
+    if (aborted) return;
+    const result = dispatchFileOffer({
+      filename: safeName,
+      filePath: tempPath,
+      size: bytes,
+      mime,
+      fromName,
+      deleteOnFinish: true,
+      targetId,
+    });
+    res.status(result.ok ? 201 : (result.status || 400)).json(result);
+  });
+
+  req.pipe(out);
+});
+
+app.post('/api/devices/laptop/files/send-existing', (req, res) => {
+  const safe = path.basename(String(req.body?.filename || ''));
+  if (!safe || safe === '.' || safe === '..') {
+    return res.status(400).json({ ok: false, error: 'Invalid filename.' });
+  }
+  const full = path.join(UPLOAD_DIR, safe);
+  if (!fs.existsSync(full)) {
+    return res.status(404).json({ ok: false, error: 'File not found.' });
+  }
+  const stat = fs.statSync(full);
+  const fromName = req.auth.isHost
+    ? (configStore.get().laptopDevice?.name || 'Laptop')
+    : (req.auth.client?.name || 'Device');
+  const result = dispatchFileOffer({
+    filename: safe,
+    filePath: full,
+    size: stat.size,
+    mime: 'application/octet-stream',
+    fromName,
+    deleteOnFinish: false,
+    targetId: req.body?.targetId,
+  });
+  res.status(result.ok ? 200 : (result.status || 400)).json(result);
+});
+
+app.delete('/api/files/outgoing/:id', (req, res) => {
+  const id = String(req.params.id || '');
+  const entry = outgoingFiles.get(id);
+  if (entry) cleanupOutgoingEntry(id);
+  res.json({ ok: true });
 });
 
 // Opt-in live System Telemetry & Process Manager Lite
@@ -1021,6 +1243,7 @@ wss.on('connection', (ws, req, initialAuth) => {
     isHost: Boolean(initialAuth?.isHost),
     role: initialAuth?.role || null,
     battery: null,
+    receiving: false,
     connectedAt: new Date().toISOString(),
     isAlive: true,
   };
@@ -1098,6 +1321,9 @@ wss.on('connection', (ws, req, initialAuth) => {
             charging: Boolean(msg.battery.charging),
           };
         }
+        broadcastState(false);
+      } else if (msg.type === 'receive_ready') {
+        meta.receiving = Boolean(msg.ready);
         broadcastState(false);
       } else if (msg.type === 'mouse') {
         if (!meta.isHost && meta.role === 'media_only') return;

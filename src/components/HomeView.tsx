@@ -206,8 +206,10 @@ export function HomeView({
               title={companion.name}
               subtitle={
                 companionLive
-                  ? companionLive.battery?.percent !== null && companionLive.battery?.percent !== undefined
-                    ? `Battery ${companionLive.battery.percent}%`
+                  ? companionLive.receiving
+                    ? 'Ready to receive'
+                    : companionLive.battery?.percent !== null && companionLive.battery?.percent !== undefined
+                      ? `Battery ${companionLive.battery.percent}%`
                     : 'Connected'
                   : companion.statusLabel
               }

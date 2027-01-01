@@ -45,6 +45,11 @@ export type AppearanceMode = 'dark' | 'light';
 
 const THEMES: { id: ThemeId; label: string; bg: string }[] = [
   {
+    id: 'oled',
+    label: 'Deep Black',
+    bg: '#000000',
+  },
+  {
     id: 'midnight',
     label: 'Titanium',
     bg: 'radial-gradient(circle at 22% 16%, #3872c6 0%, transparent 60%), radial-gradient(circle at 82% 86%, #5c429e 0%, transparent 62%), linear-gradient(155deg, #0c1426 0%, #111122 100%)',

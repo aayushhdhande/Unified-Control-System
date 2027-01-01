@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-appearance="dark" data-theme="midnight">
+<html lang="en" data-appearance="dark" data-theme="oled">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -7,7 +7,7 @@
       name="description"
       content="Local room and Windows laptop controller with live media, apps, trackpad, scenes, and power controls."
     />
-    <meta name="theme-color" content="#0b1120" />
+    <meta name="theme-color" content="#000000" />
     <meta name="color-scheme" content="dark light" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -67,7 +67,7 @@
     <style>
       html, body {
         margin: 0;
-        background: #0b1120;
+        background: #000000;
         color: #f5f5f7;
       }
       html[data-appearance="light"], html[data-appearance="light"] body {
@@ -83,7 +83,7 @@
           var appearance = mode === 'light' ? 'light' : 'dark';
           document.documentElement.setAttribute('data-appearance', appearance);
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute('content', appearance === 'light' ? '#e8eef7' : '#0b1120');
+          if (meta) meta.setAttribute('content', appearance === 'light' ? '#e8eef7' : '#000000');
         } catch (e) {}
       })();
     </script>

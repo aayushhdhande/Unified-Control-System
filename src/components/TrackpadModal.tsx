@@ -287,7 +287,7 @@ export function TrackpadOverlay({
   return (
     <div className="trackpad-page" role="region" aria-label="Laptop Trackpad">
       <header className="device-page-header">
-        <button type="button" className="icon-circle-btn" onClick={onClose} aria-label="Back to Remote">
+        <button type="button" className="icon-circle-btn" onClick={onClose} aria-label="Back">
           <ChevronLeft size={22} aria-hidden="true" />
         </button>
         <div className="device-page-title-block">
@@ -295,16 +295,6 @@ export function TrackpadOverlay({
           <p className="device-page-subtitle">{laptopName}</p>
         </div>
         <div className="row" style={{ gap: 7 }}>
-          <button
-            type="button"
-            className={`icon-circle-btn trackpad-kbd-btn ${kbdOpen ? 'active' : ''}`}
-            onClick={() => setKbdOpen((v) => !v)}
-            aria-label="Toggle Keyboard"
-            aria-pressed={kbdOpen}
-            title="Type to Laptop"
-          >
-            <Keyboard size={17} />
-          </button>
           <button
             type="button"
             className="trackpad-sens-btn"
@@ -373,7 +363,7 @@ export function TrackpadOverlay({
           </div>
         )}
 
-        <div className="trackpad-buttons">
+        <div className="trackpad-buttons" style={{ gridTemplateColumns: '1fr 1fr auto' }}>
           <button
             type="button"
             className="trackpad-click-btn"
@@ -393,6 +383,17 @@ export function TrackpadOverlay({
             }}
           >
             Right Click
+          </button>
+          <button
+            type="button"
+            className={`trackpad-click-btn trackpad-kbd-btn ${kbdOpen ? 'active' : ''}`}
+            style={{ width: 52, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+            onClick={() => setKbdOpen((v) => !v)}
+            aria-label="Toggle Keyboard"
+            aria-pressed={kbdOpen}
+            title="Type to Laptop"
+          >
+            <Keyboard size={19} strokeWidth={1.85} />
           </button>
         </div>
       </div>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   Copy,
+  Download,
   ExternalLink,
   Home,
   Lock,
@@ -11,7 +12,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { api } from './api';
+import { api, resolveAssetUrl } from './api';
 import { useUnifiedStore } from './hooks/useUnifiedStore';
 import { usePwa } from './hooks/usePwa';
 import type { CompanionDevice, NavTab, PowerAction, SceneItem, ThemeId } from './types';
@@ -21,6 +22,7 @@ import { HomeView } from './components/HomeView';
 import { GoodNightSplash, LoadingShell, OfflineGate, ToastStack, UpdateBanner } from './components/StatusViews';
 import { DisplaySheet, PowerSheet, ScreenSleepSheet, SpacesSheet } from './components/HomeSheets';
 import { CompanionModal, LaptopModal } from './components/DeviceModal';
+import { TrackpadOverlay } from './components/TrackpadModal';
 import { DevicesView } from './components/DevicesView';
 import { SettingsView } from './components/SettingsView';
 import type { AppearanceMode } from './components/SettingsView';
@@ -37,12 +39,16 @@ export function App() {
     loading,
     toasts,
     handoff,
+    fileOffer,
+    receivingReady,
     pingFlash,
     connection,
     showToast,
     checkSession,
     refreshState,
     dismissHandoff,
+    dismissFileOffer,
+    setReceivingReady,
     reportPresenceName,
     sendMouse,
     sendKeyboard,
@@ -52,7 +58,7 @@ export function App() {
 
   const [tab, setTab] = useState<NavTab>('home');
   const [laptopModalTab, setLaptopModalTab] = useState<'controls' | 'music' | 'apps' | 'system' | null>(null);
-  const [openTrackpadOnMount, setOpenTrackpadOnMount] = useState(false);
+  const [trackpadOnlyOpen, setTrackpadOnlyOpen] = useState(false);
   const [selectedCompanion, setSelectedCompanion] = useState<CompanionDevice | null>(null);
   const [pendingConfirmPower, setPendingConfirmPower] = useState<Exclude<PowerAction, 'abort'> | null>(null);
   const [pairOpen, setPairOpen] = useState(false);
@@ -77,7 +83,7 @@ export function App() {
     }
   });
 
-  const theme: ThemeId = state?.config.theme || session?.theme || 'midnight';
+  const theme: ThemeId = state?.config.theme || session?.theme || 'oled';
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -92,9 +98,9 @@ export function App() {
     }
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', appearance === 'light' ? '#e8eef7' : '#0b1120');
+      meta.setAttribute('content', appearance === 'light' ? '#e8eef7' : theme === 'oled' ? '#000000' : '#0b1120');
     }
-  }, [appearance]);
+  }, [appearance, theme]);
 
   useEffect(() => {
     const title = state?.config.homeName || session?.homeName || 'Unified Control System';
@@ -110,13 +116,13 @@ export function App() {
     const shortcut = url.searchParams.get('shortcut');
     if (shortcut === 'trackpad') {
       shortcutHandledRef.done = true;
-      setOpenTrackpadOnMount(true);
-      setLaptopModalTab('controls');
+      setLaptopModalTab(null);
+      setTrackpadOnlyOpen(true);
       url.searchParams.delete('shortcut');
       window.history.replaceState({}, '', url.pathname + url.search + url.hash);
     } else if (shortcut === 'apps') {
       shortcutHandledRef.done = true;
-      setOpenTrackpadOnMount(false);
+      setTrackpadOnlyOpen(false);
       setLaptopModalTab('apps');
       url.searchParams.delete('shortcut');
       window.history.replaceState({}, '', url.pathname + url.search + url.hash);
@@ -124,7 +130,12 @@ export function App() {
   }, [session?.authenticated, state, shortcutHandledRef]);
 
   const openLaptopView = (targetTab: 'controls' | 'music' | 'apps' | 'system', openTrackpad = false) => {
-    setOpenTrackpadOnMount(openTrackpad);
+    if (openTrackpad) {
+      setLaptopModalTab(null);
+      setTrackpadOnlyOpen(true);
+      return;
+    }
+    setTrackpadOnlyOpen(false);
     setLaptopModalTab(targetTab);
   };
 
@@ -304,7 +315,7 @@ export function App() {
   const battery = telemetry.battery;
 
   const isBusyForUpdate = Boolean(
-    openTrackpadOnMount ||
+    trackpadOnlyOpen ||
       laptopModalTab ||
       sceneBuilderOpen ||
       pendingConfirmPower ||
@@ -357,11 +368,59 @@ export function App() {
 
       <ToastStack toasts={toasts} />
 
+      {fileOffer && (
+        <div
+          className="handoff-banner"
+          role="dialog"
+          aria-label="Incoming file from laptop"
+          style={{
+            position: 'fixed',
+            top: 'calc(14px + env(safe-area-inset-top))',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            width: 'min(520px, calc(100vw - 24px))',
+            zIndex: 9990,
+            boxShadow: '0 16px 40px rgba(0,0,0,0.45)',
+          }}
+        >
+          <div className="row" style={{ minWidth: 0, flex: 1 }}>
+            <Download size={18} strokeWidth={1.85} />
+            <div style={{ minWidth: 0 }}>
+              <div className="handoff-title">File from {fileOffer.fromName}</div>
+              <div className="handoff-sub">
+                {fileOffer.filename} · {(fileOffer.size / (1024 * 1024) >= 1
+                  ? `${(fileOffer.size / (1024 * 1024)).toFixed(1)} MB`
+                  : `${Math.max(1, Math.round(fileOffer.size / 1024))} KB`)}
+              </div>
+            </div>
+          </div>
+          <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+            <a
+              className="pill-btn primary pill-sm"
+              style={{ textDecoration: 'none' }}
+              href={resolveAssetUrl(fileOffer.downloadUrl)}
+              download={fileOffer.filename}
+              onClick={() => window.setTimeout(() => dismissFileOffer(false), 1200)}
+            >
+              <Download size={13} strokeWidth={1.9} /> Save File
+            </a>
+            <button
+              type="button"
+              className="icon-circle-btn icon-circle-sm"
+              onClick={() => dismissFileOffer(true)}
+              aria-label="Decline file"
+            >
+              <X size={15} strokeWidth={1.8} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {pwa.updateAvailable && !isBusyForUpdate && (
         <UpdateBanner onDismiss={pwa.dismissUpdate} onApply={pwa.applyUpdate} />
       )}
 
-      {!laptopModalTab && (
+      {!laptopModalTab && !trackpadOnlyOpen && (
         <>
           <a className="skip-link" href="#main-content">
             Skip to main content
@@ -669,15 +728,26 @@ export function App() {
         onAction={requestPower}
       />
 
+      {/* Full-Screen Standalone Trackpad (from Home screen quick action) */}
+      {trackpadOnlyOpen && (
+        <TrackpadOverlay
+          open={trackpadOnlyOpen}
+          laptopName={config.laptopDevice.name}
+          onClose={() => setTrackpadOnlyOpen(false)}
+          onMouse={sendMouse}
+          onKeyboard={sendKeyboard}
+        />
+      )}
+
       {/* Full-Page Laptop View (Controls / Music / Apps / System) */}
       {laptopModalTab && (
         <LaptopModal
           state={state}
           initialTab={laptopModalTab}
-          initialTrackpad={openTrackpadOnMount}
+          receivingReady={receivingReady}
+          onToggleReceivingReady={setReceivingReady}
           onClose={() => {
             setLaptopModalTab(null);
-            setOpenTrackpadOnMount(false);
           }}
           onRequestPower={requestPower}
           onRequestCloseAll={() => setCloseAllOpen(true)}
@@ -696,6 +766,9 @@ export function App() {
           }
           online={presence.some((p) => p.type === selectedCompanion.type)}
           battery={presence.find((p) => p.type === selectedCompanion.type)?.battery || null}
+          presence={presence}
+          receivingReady={receivingReady}
+          onToggleReceivingReady={setReceivingReady}
           onClose={() => setSelectedCompanion(null)}
           showToast={showToast}
           onRefresh={refreshState}

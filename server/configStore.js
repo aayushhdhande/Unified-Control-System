@@ -97,7 +97,7 @@ export function createDefaultConfig() {
   return {
     setupComplete: false,
     homeName: 'My Room',
-    theme: 'midnight',
+    theme: 'oled',
     port: Number(process.env.PORT) || 3847,
     trustProxy: false,
     tlsCertPath: '',

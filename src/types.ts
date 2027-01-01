@@ -1,4 +1,4 @@
-export type ThemeId = 'twilight' | 'aurora' | 'dusk' | 'midnight' | 'morning';
+export type ThemeId = 'oled' | 'twilight' | 'aurora' | 'dusk' | 'midnight' | 'morning';
 export type DeviceType = 'laptop' | 'desktop' | 'iphone' | 'ipad' | 'android' | 'phone';
 export type NavTab = 'home' | 'devices' | 'settings';
 export type ClientRole = 'admin' | 'full' | 'media_only';
@@ -239,6 +239,7 @@ export interface PresenceItem {
   isHost: boolean;
   role?: ClientRole;
   battery: { percent: number | null; charging: boolean } | null;
+  receiving?: boolean;
   connectedAt: string;
   online: boolean;
 }
@@ -290,6 +291,16 @@ export interface HandoffEvent {
   url: string;
   fromName: string;
   timestamp: number;
+}
+
+export interface FileOfferEvent {
+  id: string;
+  filename: string;
+  size: number;
+  mime: string;
+  fromName: string;
+  downloadUrl: string;
+  expiresAt: number;
 }
 
 export interface PairingBundle {

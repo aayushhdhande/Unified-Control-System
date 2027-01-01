@@ -6,6 +6,7 @@ import {
   Clipboard,
   Copy,
   Disc3,
+  Download,
   ExternalLink,
   MonitorOff,
   Moon,
@@ -13,6 +14,7 @@ import {
   Presentation,
   RefreshCw,
   RotateCcw,
+  Send,
   Sun,
   Upload,
   Volume2,
@@ -23,6 +25,7 @@ import { api } from '../../api';
 import type {
   DroppedFileItem,
   PowerAction,
+  PresenceItem,
   ProcessItem,
   PublicConfig,
   SysInfoState,
@@ -49,6 +52,9 @@ function formatBytes(bytes: number) {
 export function SystemTab({
   telemetry,
   config,
+  presence,
+  receivingReady,
+  onToggleReceivingReady,
   volDraft,
   brightDraft,
   openUrl,
@@ -64,6 +70,9 @@ export function SystemTab({
 }: {
   telemetry: TelemetryState;
   config: PublicConfig;
+  presence: PresenceItem[];
+  receivingReady: boolean;
+  onToggleReceivingReady: (ready: boolean) => void;
   volDraft: number;
   brightDraft: number;
   openUrl: string;
@@ -80,11 +89,16 @@ export function SystemTab({
   const [clipText, setClipText] = useState('');
   const [clipBusy, setClipBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [sendingToPhone, setSendingToPhone] = useState(false);
+  const [sendTargetId, setSendTargetId] = useState('all');
   const [droppedFiles, setDroppedFiles] = useState<DroppedFileItem[]>([]);
   const [sysInfo, setSysInfo] = useState<SysInfoState | null>(null);
   const [processes, setProcesses] = useState<ProcessItem[]>([]);
   const [showProcesses, setShowProcesses] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const sendPhoneRef = useRef<HTMLInputElement | null>(null);
+
+  const readyReceivers = presence.filter((p) => p.online && p.receiving);
 
   // Opt-in live telemetry: polled ONLY while System tab is mounted
   useEffect(() => {
@@ -167,6 +181,33 @@ export function SystemTab({
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = '';
+    }
+  };
+
+  const handleSendToPhone = async (file: File | undefined) => {
+    if (!file) return;
+    setSendingToPhone(true);
+    try {
+      const target = sendTargetId === 'all' ? '' : sendTargetId;
+      const res = await api.sendFileToPhone(file, target);
+      const names = res.offer.sentTo.map((d) => d.name).join(', ');
+      showToast(`Sent ${res.offer.filename} to ${names}`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not send file', 'error');
+    } finally {
+      setSendingToPhone(false);
+      if (sendPhoneRef.current) sendPhoneRef.current.value = '';
+    }
+  };
+
+  const handleSendExistingToPhone = async (filename: string) => {
+    try {
+      const target = sendTargetId === 'all' ? '' : sendTargetId;
+      const res = await api.sendExistingFileToPhone(filename, target);
+      const names = res.offer.sentTo.map((d) => d.name).join(', ');
+      showToast(`Sent ${filename} to ${names}`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not send file', 'error');
     }
   };
 
@@ -309,9 +350,11 @@ export function SystemTab({
             <Upload size={16} aria-hidden="true" />
             <h3 className="panel-heading">Quick File Drop</h3>
           </div>
-          <button type="button" className="pill-btn pill-sm" disabled={uploading} onClick={() => fileRef.current?.click()}>
-            {uploading ? 'Uploading…' : 'Send File'}
-          </button>
+          <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+            <button type="button" className="pill-btn pill-sm" disabled={uploading} onClick={() => fileRef.current?.click()}>
+              {uploading ? 'Uploading…' : 'Send to Laptop'}
+            </button>
+          </div>
           <input
             ref={fileRef}
             type="file"
@@ -319,16 +362,101 @@ export function SystemTab({
             style={{ display: 'none' }}
             onChange={(e) => handleUpload(e.target.files?.[0])}
           />
+          <input
+            ref={sendPhoneRef}
+            type="file"
+            aria-label="Choose a file to send to a phone"
+            style={{ display: 'none' }}
+            onChange={(e) => handleSendToPhone(e.target.files?.[0])}
+          />
         </div>
         <div className="muted" style={{ fontSize: 12 }}>
-          Drops directly into Downloads\UnifiedControlSystem (max 250 MB).
+          Drops into Downloads\UnifiedControlSystem (max 250 MB). To send from laptop to phone, keep the site open on your phone and tap Ready to Receive.
         </div>
+
+        {/* Laptop <-> Phone Receive / Send Controls */}
+        <div
+          className="stack-sm"
+          style={{
+            gap: 8,
+            padding: '10px 12px',
+            borderRadius: 12,
+            background: receivingReady ? 'rgba(48,209,88,0.10)' : 'rgba(255,255,255,0.04)',
+            border: `1px solid ${receivingReady ? 'rgba(48,209,88,0.32)' : 'var(--hairline)'}`,
+          }}
+        >
+          <div className="row-wrap" style={{ gap: 8, justifyContent: 'space-between' }}>
+            <button
+              type="button"
+              className={`pill-btn pill-sm ${receivingReady ? 'primary' : ''}`}
+              aria-pressed={receivingReady}
+              onClick={() => {
+                const next = !receivingReady;
+                onToggleReceivingReady(next);
+                showToast(next ? 'Ready to receive files — keep this screen open' : 'Stopped receiving files', 'info');
+              }}
+            >
+              <Download size={14} strokeWidth={1.85} />
+              {receivingReady ? 'Waiting for File… (Stop)' : 'Ready to Receive'}
+            </button>
+
+            <button
+              type="button"
+              className="pill-btn pill-sm"
+              disabled={sendingToPhone || readyReceivers.length === 0}
+              onClick={() => sendPhoneRef.current?.click()}
+            >
+              <Send size={13} strokeWidth={1.85} />
+              {sendingToPhone ? 'Sending…' : 'Send to Phone'}
+            </button>
+          </div>
+
+          {readyReceivers.length > 0 ? (
+            <div className="row-wrap" style={{ gap: 8, alignItems: 'center' }}>
+              <span className="row" style={{ gap: 6, fontSize: 12 }}>
+                <span className="state-dot state-online" aria-hidden="true" />
+                Ready: {readyReceivers.map((r) => r.name).join(', ')}
+              </span>
+              {readyReceivers.length > 1 && (
+                <select
+                  className="input-field"
+                  style={{ width: 'auto', minHeight: 28, padding: '3px 8px', fontSize: 11.5 }}
+                  value={sendTargetId}
+                  onChange={(e) => setSendTargetId(e.target.value)}
+                >
+                  <option value="all">All ready devices</option>
+                  {readyReceivers.map((r) => (
+                    <option key={r.id} value={r.id}>{r.name}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+          ) : (
+            <span className="muted" style={{ fontSize: 11.5 }}>
+              No device ready yet. Tap <strong>Ready to Receive</strong> on your phone to accept files.
+            </span>
+          )}
+        </div>
+
         {droppedFiles.length > 0 && (
           <div className="list-stack">
             {droppedFiles.slice(0, 4).map((f) => (
-              <div className="row-between" key={f.name} style={{ fontSize: 12.5 }}>
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
-                <span className="muted" style={{ flexShrink: 0, marginLeft: 8 }}>{formatBytes(f.size)}</span>
+              <div className="row-between" key={f.name} style={{ fontSize: 12.5, gap: 8 }}>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{f.name}</span>
+                <div className="row" style={{ gap: 8, flexShrink: 0 }}>
+                  <span className="muted">{formatBytes(f.size)}</span>
+                  {readyReceivers.length > 0 && (
+                    <button
+                      type="button"
+                      className="icon-circle-btn icon-circle-sm"
+                      title={`Send ${f.name} to phone`}
+                      aria-label={`Send ${f.name} to phone`}
+                      onClick={() => handleSendExistingToPhone(f.name)}
+                    >
+                      <Send size={12} />
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>

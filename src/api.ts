@@ -268,6 +268,28 @@ export const api = {
     return data as { ok: boolean; filename: string; bytes: number; folder: string };
   },
   listDroppedFiles: () => request<{ ok: boolean; folder: string; files: DroppedFileItem[] }>('/api/devices/laptop/files'),
+  sendFileToPhone: async (file: File, targetId = '') => {
+    const token = getStoredToken();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/octet-stream',
+      'X-File-Name': encodeURIComponent(file.name),
+      'X-File-Mime': file.type || 'application/octet-stream',
+    };
+    if (targetId) headers['X-Target-Id'] = targetId;
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const target = activeApiBase ? `${activeApiBase}/api/devices/laptop/files/send` : '/api/devices/laptop/files/send';
+    const res = await fetch(target, { method: 'POST', headers, body: file });
+    const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+    if (!res.ok) throw new Error(data?.error || 'Could not send file');
+    return data as { ok: boolean; offer: { id: string; filename: string; size: number; sentTo: { id: string; name: string }[] } };
+  },
+  sendExistingFileToPhone: (filename: string, targetId = '') =>
+    request<{ ok: boolean; offer: { id: string; filename: string; size: number; sentTo: { id: string; name: string }[] } }>(
+      '/api/devices/laptop/files/send-existing',
+      { method: 'POST', body: JSON.stringify({ filename, targetId }) }
+    ),
+  declineFileOffer: (id: string) =>
+    request<{ ok: boolean }>(`/api/files/outgoing/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   getSysInfo: () => request<SysInfoState>('/api/devices/laptop/sysinfo'),
   getProcesses: () => request<{ ok: boolean; processes: ProcessItem[] }>('/api/devices/laptop/processes'),
   killProcess: (pid: number) =>

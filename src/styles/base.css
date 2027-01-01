@@ -9,9 +9,9 @@
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", Inter, system-ui, sans-serif;
 
   /* Background & Ambient Wash */
-  --canvas: #0b1120;
-  --wash-1: rgba(58, 108, 186, 0.42);
-  --wash-2: rgba(92, 68, 152, 0.28);
+  --canvas: #000000;
+  --wash-1: rgba(0, 0, 0, 0);
+  --wash-2: rgba(0, 0, 0, 0);
 
   /* Translucent Material Surfaces (Solid fallback first) */
   --material-solid: #1c1c1e;
@@ -329,6 +329,15 @@ a:focus-visible,
     linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(0, 0, 0, 0.04) 100%);
 }
 
+/* Deep Black (oled) — true #000000 OLED-friendly background */
+[data-appearance="dark"] .wallpaper-oled {
+  background: #000000;
+}
+
+[data-appearance="dark"] .wallpaper-oled::after {
+  background: none;
+}
+
 /* Titanium (midnight) — deep oceanic sapphire-indigo & muted violet depth */
 [data-appearance="dark"] .wallpaper-midnight {
   background:
@@ -375,6 +384,7 @@ a:focus-visible,
     linear-gradient(160deg, #141822 0%, #10131c 54%, #0d0f16 100%);
 }
 
+[data-appearance="light"] .wallpaper-oled,
 [data-appearance="light"] .wallpaper-midnight {
   background:
     radial-gradient(ellipse 92% 60% at 14% -6%, rgba(124, 166, 224, 0.34) 0%, transparent 60%),

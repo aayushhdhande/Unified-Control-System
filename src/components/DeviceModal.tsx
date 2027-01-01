@@ -15,6 +15,8 @@ export function LaptopModal({
   state,
   initialTab = 'controls',
   initialTrackpad: _initialTrackpad = false,
+  receivingReady = false,
+  onToggleReceivingReady,
   onClose,
   onRequestPower,
   onRequestCloseAll,
@@ -26,6 +28,8 @@ export function LaptopModal({
   state: UnifiedState;
   initialTab?: 'controls' | 'music' | 'apps' | 'system';
   initialTrackpad?: boolean;
+  receivingReady?: boolean;
+  onToggleReceivingReady?: (ready: boolean) => void;
   onClose: () => void;
   onRequestPower: (action: Exclude<PowerAction, 'abort'>) => void;
   onRequestCloseAll: () => void;
@@ -346,6 +350,9 @@ export function LaptopModal({
           <SystemTab
             telemetry={telemetry}
             config={config}
+            presence={state.presence}
+            receivingReady={receivingReady}
+            onToggleReceivingReady={onToggleReceivingReady || (() => {})}
             volDraft={volDraft}
             brightDraft={brightDraft}
             openUrl={openUrl}

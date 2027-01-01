@@ -1,7 +1,7 @@
 {
   "setupComplete": false,
   "homeName": "My Room",
-  "theme": "midnight",
+  "theme": "oled",
   "port": 3847,
   "trustProxy": false,
   "tlsCertPath": "",

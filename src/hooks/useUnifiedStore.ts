@@ -21,7 +21,7 @@ import {
   saveKnownEndpoints,
   saveManualEndpoint,
 } from '../services/connectionManager';
-import type { AlertEvent, ConnectionEndpoint, HandoffEvent, SessionInfo, UnifiedState } from '../types';
+import type { AlertEvent, ConnectionEndpoint, FileOfferEvent, HandoffEvent, SessionInfo, UnifiedState } from '../types';
 
 export interface ToastMessage {
   id: number;
@@ -67,7 +67,11 @@ export function useUnifiedStore() {
   const [loading, setLoading] = useState(true);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [handoff, setHandoff] = useState<HandoffEvent | null>(null);
+  const [fileOffer, setFileOffer] = useState<FileOfferEvent | null>(null);
+  const [receivingReady, setReceivingReadyState] = useState(false);
   const [pingFlash, setPingFlash] = useState(false);
+  const receivingReadyRef = useRef(false);
+  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
 
   const [endpoints, setEndpoints] = useState<ConnectionEndpoint[]>(() => loadKnownEndpoints());
   const [activeEndpoint, setActiveEndpoint] = useState<ConnectionEndpoint>(() => inferOriginEndpoint());
@@ -436,6 +440,9 @@ export function useUnifiedStore() {
           if (msg.type === 'auth_ok') {
             setWsConnected(true);
             setServerReachable(true);
+            if (receivingReadyRef.current && ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ type: 'receive_ready', ready: true }));
+            }
           } else if (msg.type === 'state' && msg.payload) {
             setState(msg.payload);
             syncEndpointsFromState(msg.payload);
@@ -450,6 +457,9 @@ export function useUnifiedStore() {
             setStoredToken('');
             setSession((prev) => (prev ? { ...prev, authenticated: false } : null));
             showToast(msg.error || 'This device was unpaired from the laptop.', 'error');
+          } else if (msg.type === 'file_offer' && msg.payload) {
+            setFileOffer(msg.payload as FileOfferEvent);
+            playChime();
           } else if (msg.type === 'handoff' && msg.payload) {
             const ev: HandoffEvent = msg.payload;
             const matches =
@@ -494,6 +504,49 @@ export function useUnifiedStore() {
   }, [session?.authenticated, endpointVersion, showToast, refreshState, syncEndpointsFromState]);
 
   const dismissHandoff = useCallback(() => setHandoff(null), []);
+
+  const dismissFileOffer = useCallback((decline = false) => {
+    setFileOffer((prev) => {
+      if (decline && prev?.id) {
+        api.declineFileOffer(prev.id).catch(() => {});
+      }
+      return null;
+    });
+  }, []);
+
+  const setReceivingReady = useCallback(async (ready: boolean) => {
+    receivingReadyRef.current = ready;
+    setReceivingReadyState(ready);
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'receive_ready', ready }));
+    }
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+    };
+    if (ready) {
+      try {
+        if (nav.wakeLock && !wakeLockRef.current) {
+          wakeLockRef.current = await nav.wakeLock.request('screen');
+        }
+      } catch {
+        // Wake Lock may be unavailable or denied; silently continue
+      }
+    } else if (wakeLockRef.current) {
+      try {
+        await wakeLockRef.current.release();
+      } catch { /* ignore */ }
+      wakeLockRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (wakeLockRef.current) {
+        wakeLockRef.current.release().catch(() => {});
+        wakeLockRef.current = null;
+      }
+    };
+  }, []);
 
   const reportPresenceName = useCallback((newName: string) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -552,6 +605,8 @@ export function useUnifiedStore() {
     loading,
     toasts,
     handoff,
+    fileOffer,
+    receivingReady,
     pingFlash,
     localDeviceId: localDeviceId.current,
     localDeviceType: localDeviceMeta.current.type,
@@ -570,6 +625,8 @@ export function useUnifiedStore() {
     checkSession,
     refreshState,
     dismissHandoff,
+    dismissFileOffer,
+    setReceivingReady,
     reportPresenceName,
     sendMouse,
     sendKeyboard,

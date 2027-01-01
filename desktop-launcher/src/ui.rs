@@ -82,11 +82,7 @@ pub fn status_html(state: &ServerState, lan_url: &str, autostart: bool, log_tail
   * {{ box-sizing: border-box; }}
   html, body {{
     margin: 0; padding: 0; min-height: 100vh;
-    background:
-      radial-gradient(ellipse 90% 62% at 15% -6%, rgba(56, 114, 198, 0.44) 0%, transparent 60%),
-      radial-gradient(ellipse 82% 58% at 92% 16%, rgba(40, 134, 168, 0.26) 0%, transparent 58%),
-      radial-gradient(ellipse 88% 60% at 74% 96%, rgba(92, 66, 158, 0.34) 0%, transparent 62%),
-      linear-gradient(155deg, #0c1426 0%, #0d1322 48%, #111122 100%);
+    background: #000000;
     color: #f5f5f7;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "SF Pro Text", sans-serif;
     display: flex; align-items: center; justify-content: center;
